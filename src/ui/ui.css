@@ -732,3 +732,21 @@ dl { margin: 0; }
   .scrub-day:nth-child(even) { display: none; }
   .moon-marker span { font-size: 10px; }
 }
+
+/* ───────── 달의 과학 진입 버튼 (상단 바) ───────── */
+.sci-open {
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer;
+  padding: 6px 12px 6px 9px; color: var(--moon-dim);
+  font: 500 12px/1 var(--font-body); letter-spacing: 0.02em;
+  transition: color 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.3s var(--ease);
+}
+.sci-open svg { width: 15px; height: 15px; }
+.sci-open circle { fill: none; stroke: currentColor; stroke-width: 1.1; }
+.sci-open path { fill: var(--halo); opacity: 0.85; }
+.sci-open:hover { color: var(--moon); border-color: var(--line-strong); box-shadow: 0 0 18px var(--halo-soft); }
+.sci-open:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+@media (max-width: 860px) {
+  .sci-open span { display: none; }
+  .sci-open { padding: 6px; }
+}

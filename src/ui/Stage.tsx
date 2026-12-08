@@ -13,6 +13,7 @@ export function TopBar() {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const setLang = useApp((s) => s.setLang)
+  const openScience = useApp((s) => s.setScience)
   const place = useApp((s) => s.place)
   const live = useApp((s) => s.fixedTime === null)
   const now = new Date(useApp((s) => s.now))
@@ -35,6 +36,13 @@ export function TopBar() {
       </div>
       <StageNav />
       <div className="topbar-right">
+        <button className="sci-open" onClick={() => openScience('phases')} aria-haspopup="dialog">
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="M8 2.5a5.5 5.5 0 0 1 0 11a3.2 5.5 0 0 0 0-11z" />
+          </svg>
+          <span>{t.science.open}</span>
+        </button>
         <div className="clock">
           {live && <span className="live-dot" aria-label={t.time.live} />}
           <span className="clock-date">{fmtLongDate(now, lang, place.tz)}</span>

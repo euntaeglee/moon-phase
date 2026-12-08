@@ -93,6 +93,7 @@ const ko = {
     unnamed: '선택한 위치',
     coords: '좌표',
   },
+  science: { open: '달의 과학' },
   stages: { globe: '지구', map: '지도', sky: '하늘', nav: '보기 단계' },
   globe: {
     place: '위치',

@@ -26,6 +26,8 @@ export interface AppState {
   lang: Lang
   stage: Stage
   panelOpen: boolean
+  /** 열려 있는 '달의 과학' 챕터 키 (닫힘 = null) */
+  science: string | null
 
   setPlace: (lat: number, lon: number, name?: string | null) => void
   /** 역지오코딩 결과 — 그 사이 위치가 바뀌었으면 무시 */
@@ -35,6 +37,7 @@ export interface AppState {
   setLang: (l: Lang) => void
   setStage: (s: Stage) => void
   togglePanel: (open?: boolean) => void
+  setScience: (key: string | null) => void
 }
 
 export const SEOUL: Place = { lat: 37.5665, lon: 126.978, name: null, tz: 'Asia/Seoul' }
@@ -67,6 +70,8 @@ export const useApp = create<AppState>((set, get) => ({
   setLang: (lang) => set({ lang }),
   setStage: (stage) => set({ stage }),
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
+  science: null,
+  setScience: (science) => set({ science }),
 }))
 
 /** 표시 이름: 이름이 있으면 이름, 없으면 기본 위치(서울)일 때만 기본 이름, 그 외엔 null (UI가 '선택한 위치'로) */

@@ -18,6 +18,7 @@ import { Hero, HorizonStrip, TopBar } from './ui/Stage'
 import './ui/ui.css'
 
 const MapStage = lazy(() => import('./ui/MapStage'))
+const Science = lazy(() => import('./ui/science/Science'))
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
 const LANDED_HOLD_MS = 900
 
@@ -97,6 +98,7 @@ export default function App() {
   const toMap = useCallback(() => setStage('map'), [setStage])
   const toGlobe = useCallback(() => setStage('globe'), [setStage])
   const toDescent = useCallback(() => setStage('descent'), [setStage])
+  const scienceOpen = useApp((s) => s.science !== null)
   const showGround = !showGlobe && !mapActive && stage !== 'intro'
 
   return (
@@ -115,6 +117,11 @@ export default function App() {
         </>
       )}
       <InfoPanel />
+      {scienceOpen && (
+        <Suspense fallback={null}>
+          <Science />
+        </Suspense>
+      )}
       {stage === 'intro' && <Intro ready={introReady} onDone={finishIntro} />}
     </div>
   )

@@ -90,6 +90,7 @@ const en: Dict = {
     unnamed: 'Selected place',
     coords: 'Coordinates',
   },
+  science: { open: 'Moon science' },
   stages: { globe: 'Globe', map: 'Map', sky: 'Sky', nav: 'View' },
   globe: {
     place: 'Location',

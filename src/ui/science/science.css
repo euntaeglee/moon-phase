@@ -1,0 +1,225 @@
+/* 달의 과학 오버레이 + 다이어그램 — 색은 모두 :root 토큰 */
+
+.sci { position: fixed; inset: 0; z-index: 40; display: grid; }
+.sci-backdrop {
+  position: absolute; inset: 0;
+  background: color-mix(in srgb, var(--ink-0) 62%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: sci-fade 0.35s var(--ease) both;
+}
+.sci-sheet {
+  position: relative;
+  margin: 20px;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'head head' 'nav article';
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  background:
+    radial-gradient(90% 60% at 80% -10%, var(--cool-soft), transparent 60%),
+    radial-gradient(60% 50% at 10% 110%, var(--halo-soft), transparent 70%),
+    var(--ink-1);
+  box-shadow: 0 40px 120px color-mix(in srgb, var(--ink-0) 80%, transparent);
+  animation: sci-in 0.5s var(--ease) both;
+}
+@keyframes sci-fade { from { opacity: 0; } }
+@keyframes sci-in { from { opacity: 0; transform: translateY(18px) scale(0.985); } }
+
+.sci-head {
+  grid-area: head;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px 16px 28px;
+  border-bottom: 1px solid var(--line);
+}
+.sci-head-actions { display: flex; align-items: center; gap: 12px; }
+.sci-reset { padding: 8px 12px; font-size: 12px; }
+.sci-reset path { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.sci-close { width: 34px; height: 34px; }
+.sci-close svg { width: 14px; height: 14px; }
+.sci-close path { stroke-linecap: round; }
+.sci-close:hover { border-color: var(--line-strong); }
+.sci-close:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+
+/* 목차 */
+.sci-nav { grid-area: nav; overflow-y: auto; border-right: 1px solid var(--line); padding: 14px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.sci-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.sci-nav button {
+  width: 100%; display: grid; grid-template-columns: 28px 1fr; align-items: baseline; gap: 6px;
+  text-align: left; border: 0; background: none; cursor: pointer;
+  padding: 10px 12px; border-radius: 10px; color: var(--moon-dim);
+  font-size: 13.5px; line-height: 1.35;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease);
+}
+.sci-num { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.08em; opacity: 0.7; }
+.sci-nav button:hover { color: var(--moon); background: color-mix(in srgb, var(--moon) 4%, transparent); }
+.sci-nav button[aria-current='page'] { color: var(--moon); background: color-mix(in srgb, var(--moon) 7%, transparent); }
+.sci-nav button[aria-current='page'] .sci-num { color: var(--halo); opacity: 1; }
+.sci-nav button:focus-visible { outline: 1px solid var(--halo); outline-offset: -1px; }
+
+/* 본문 */
+.sci-article {
+  grid-area: article; overflow-y: auto;
+  padding: clamp(28px, 5vh, 56px) clamp(24px, 6vw, 88px) 48px;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  animation: rise 0.5s var(--ease) both;
+}
+.sci-article > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+.sci-eyebrow {
+  display: flex; align-items: center; gap: 12px; margin-top: 0; margin-bottom: 18px;
+  font: 500 11px/1 var(--font-mono); letter-spacing: 0.18em; color: var(--moon-dim);
+}
+.sci-eyebrow span:first-child { color: var(--halo); }
+.sci-eyebrow i { width: 36px; height: 1px; background: var(--line-strong); }
+.sci-title { margin-top: 0; margin-bottom: 18px; font-weight: 400; line-height: 1.08; letter-spacing: -0.01em; font-size: clamp(32px, 4.2vw, 52px); text-wrap: balance; }
+.sci-title-ko { font-family: var(--font-display-ko); font-weight: 300; }
+.sci-title-en { font-family: var(--font-display); }
+.sci-lead { margin-top: 0; margin-bottom: 32px; font-size: clamp(16px, 1.5vw, 19px); line-height: 1.65; color: var(--moon); text-wrap: pretty; }
+.sci-figure {
+  margin-top: 0; margin-bottom: 32px;
+  border: 1px solid var(--line); border-radius: 16px;
+  padding: 16px 20px 22px;
+  background:
+    radial-gradient(70% 90% at 50% 0%, color-mix(in srgb, var(--ink-2) 70%, transparent), transparent 80%),
+    color-mix(in srgb, var(--ink-0) 45%, transparent);
+}
+.sci-figure figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 12px; color: var(--moon-dim); }
+.sci-badge { display: inline-flex; align-items: center; gap: 7px; font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--halo); }
+.sci-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 8px var(--halo); }
+.sci-body p { margin: 0 0 16px; font-size: 15px; line-height: 1.8; color: var(--moon-dim); max-width: 64ch; text-wrap: pretty; }
+.sci-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); }
+.sci-pager button {
+  display: grid; gap: 6px; text-align: left; cursor: pointer;
+  background: none; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
+}
+.sci-pager button.is-next { text-align: right; }
+.sci-pager small { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--moon-dim); }
+.sci-pager span { font-size: 14px; }
+.sci-pager button:hover { border-color: var(--line-strong); background: color-mix(in srgb, var(--moon) 3%, transparent); }
+.sci-pager button:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+
+/* ───────── 다이어그램 ───────── */
+.sd { display: grid; gap: 14px; }
+.sd-two { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 12px 24px; }
+.sd-two > .sd-slider, .sd-two > .sd-legend { grid-column: 1 / -1; }
+.sd-svg { width: 100%; height: auto; display: block; overflow: visible; touch-action: none; user-select: none; }
+.sd-grab { cursor: grab; }
+.sd-grab:active { cursor: grabbing; }
+.sd-side { display: grid; justify-items: center; gap: 14px; }
+.sd-side svg { filter: drop-shadow(0 0 28px var(--halo-soft)); }
+.sd-read { margin: 0; display: grid; justify-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.sd-read span { font: 400 28px/1 var(--font-display); color: var(--moon); }
+:lang(ko) .sd-read span { font-family: var(--font-body); font-weight: 300; font-size: 22px; }
+.sd-read small { font: 12px/1 var(--font-mono); color: var(--moon-dim); }
+.sd-caption { margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font: 13px/1.4 var(--font-mono); color: var(--moon); text-align: center; }
+
+/* 슬라이더 */
+.sd-slider { position: relative; padding: 6px 0 18px; }
+.sd-slider input { width: 100%; appearance: none; -webkit-appearance: none; background: none; height: 24px; margin: 0; cursor: pointer; }
+.sd-slider input::-webkit-slider-runnable-track { height: 2px; background: var(--line-strong); border-radius: 2px; }
+.sd-slider input::-moz-range-track { height: 2px; background: var(--line-strong); border-radius: 2px; }
+.sd-slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -7px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 0 5px var(--halo-soft), 0 0 14px var(--halo); }
+.sd-slider input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--halo); box-shadow: 0 0 0 5px var(--halo-soft), 0 0 14px var(--halo); }
+.sd-slider input:focus-visible { outline: 1px solid var(--halo); outline-offset: 4px; border-radius: 4px; }
+.sd-marks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 14px; }
+.sd-marks span { position: absolute; transform: translateX(-50%); font: 10.5px/1 var(--font-mono); color: var(--moon-dim); }
+
+.sd-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; font-size: 12.5px; color: var(--moon-dim); }
+.sd-legend li { display: flex; align-items: center; gap: 8px; }
+.sd-legend li::before { content: ''; width: 18px; border-top: 1px dashed var(--cool); }
+.sd-legend li.is-sun::before { border-top: 1px solid var(--dusk); }
+
+.sd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--line); }
+.sd-list li { display: flex; justify-content: space-between; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.sd-list li span { font: 12.5px/1.4 var(--font-mono); color: var(--moon-dim); }
+.sd-list li b { font-weight: 500; }
+
+/* SVG 요소 */
+.sd-orbit { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.sd-orbit-sm { stroke-dasharray: 2 3; }
+.sd-sunray { stroke: var(--dusk); stroke-width: 1.2; stroke-linecap: round; opacity: 0.7; }
+.sd-tick { fill: var(--moon-dim); }
+.sd-tick-line { stroke: var(--line-strong); stroke-width: 1; }
+.sd-guide { stroke: var(--moon-dim); stroke-width: 0.8; stroke-dasharray: 2 4; opacity: 0.6; }
+.sd-handle { fill: transparent; stroke: var(--halo); stroke-width: 1; opacity: 0.5; }
+.sd-grab:hover .sd-handle { opacity: 1; }
+.sd-ball-dark { fill: var(--ink-2); stroke: var(--line-strong); stroke-width: 0.6; }
+.sd-earth .sd-ball-lit { fill: var(--cool); }
+.sd-earth .sd-ball-dark { fill: color-mix(in srgb, var(--cool) 22%, var(--ink-1)); }
+.sd-moon .sd-ball-lit { fill: var(--moon); }
+.sd-earth-solid { fill: var(--cool); }
+.sd-moon-solid { fill: var(--moon); }
+.sd-sun { fill: var(--dusk); filter: drop-shadow(0 0 12px var(--dusk)); }
+.sd-star-line { stroke: var(--cool); stroke-width: 1; stroke-dasharray: 3 3; }
+.sd-grid { stroke: var(--line); stroke-width: 1; }
+.sd-grid-strong { stroke: var(--line-strong); stroke-width: 1; }
+.sd-axis { fill: var(--moon-dim); font: 9.5px var(--font-mono); }
+.sd-label { fill: var(--moon); font: 10px var(--font-body); }
+.sd-path { fill: none; stroke: var(--halo); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; opacity: 0.85; }
+.sd-dot { fill: var(--moon-dim); }
+.sd-dot-now { fill: var(--halo); filter: drop-shadow(0 0 6px var(--halo)); }
+.sd-dot-full { fill: var(--moon); }
+.sd-dot-new { fill: var(--ink-0); stroke: var(--moon-dim); stroke-width: 1; }
+.sd-arc-sun { fill: none; stroke: var(--dusk); stroke-width: 5; stroke-linecap: round; opacity: 0.8; }
+.sd-arc-moon { fill: none; stroke: var(--halo); stroke-width: 5; stroke-linecap: round; }
+.sd-moon-face { fill: color-mix(in srgb, var(--mare) 28%, var(--ink-1)); stroke: var(--line-strong); stroke-width: 1; }
+.sd-ring-dashed { fill: none; stroke: var(--moon-dim); stroke-width: 1; stroke-dasharray: 3 4; }
+.sd-ring-now { fill: none; stroke: var(--halo); stroke-width: 1.4; }
+.sd-key-now { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1.4px solid var(--halo); }
+.sd-band { fill: var(--halo-soft); }
+
+/* 반구 비교 */
+.sd-row { grid-template-columns: repeat(3, minmax(0, 1fr)); justify-items: center; padding: 8px 0; }
+.sd-city { margin: 0; display: grid; justify-items: center; gap: 14px; transition: opacity 0.3s var(--ease); }
+.sd-city svg { filter: drop-shadow(0 0 22px var(--halo-soft)); }
+.sd-city.is-below { opacity: 0.42; }
+.sd-city figcaption { display: grid; justify-items: center; gap: 4px; }
+.sd-city b { font-weight: 500; font-size: 14px; }
+.sd-city small { font: 11px/1.3 var(--font-mono); color: var(--moon-dim); }
+
+/* 지구조 */
+.sd-pair { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: clamp(24px, 6vw, 72px); }
+.sd-pair figure { margin: 0; display: grid; justify-items: center; gap: 14px; font-size: 12.5px; color: var(--moon-dim); }
+.sd-earth-dark { fill: color-mix(in srgb, var(--cool) 14%, var(--ink-1)); stroke: var(--line-strong); stroke-width: 0.02; }
+.sd-earth-lit { fill: var(--cool); }
+.sd-earth-glyph { filter: drop-shadow(0 0 22px var(--cool-soft)); }
+
+/* 달 착시 */
+.sd-illusion { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 12px; overflow: hidden; }
+.sd-illusion:focus-visible { outline: 1px solid var(--halo); outline-offset: 3px; }
+.sd-sky { fill: var(--sky-night-horizon); }
+.sd-skyline { fill: var(--ink-0); }
+.sd-moon-low { fill: var(--halo); filter: drop-shadow(0 0 10px var(--dusk-soft)); }
+.sd-ruler { stroke: var(--halo); stroke-width: 1.4; }
+.sd-illusion-cta {
+  position: absolute; right: 14px; bottom: 12px;
+  padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line-strong);
+  font-size: 12px; color: var(--moon); background: var(--ink-1-glass);
+}
+.sd-illusion.is-measure .sd-illusion-cta { border-color: var(--halo); color: var(--halo); }
+
+@media (max-width: 860px) {
+  .sci-sheet {
+    margin: 0; border-radius: 0; border: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: 'head' 'nav' 'article';
+  }
+  .sci-head { padding: 12px 14px 12px 20px; padding-top: max(12px, env(safe-area-inset-top)); }
+  .sci-nav { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .sci-nav ol { display: flex; gap: 6px; }
+  .sci-nav button { width: auto; white-space: nowrap; grid-template-columns: auto auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; }
+  .sci-nav button[aria-current='page'] { border-color: var(--halo); }
+  .sci-article { padding: 24px 20px calc(36px + var(--safe-b)); }
+  .sci-figure { padding: 12px 12px 16px; margin-left: -6px; margin-right: -6px; }
+  .sd-two { grid-template-columns: minmax(0, 1fr); }
+  .sd-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .sd-row svg { width: 84px; height: 84px; }
+  .sd-pager span { font-size: 13px; }
+}
+.sd-num { fill: var(--halo); font: 600 10px var(--font-mono); }
+.sd-list li span { display: flex; align-items: center; gap: 10px; }
+.sd-num-key { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--halo); color: var(--halo); font: 600 10px/1 var(--font-mono); font-style: normal; }
