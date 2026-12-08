@@ -142,8 +142,8 @@ export const roadFrag = /* glsl */ `
     col *= 0.72 + 0.18 * uDay;
     // 눈높이에선 바로 앞 길이 화면을 덮으니 차분하게
     float low = smoothstep(15.0, 500.0, cameraPosition.y);
-    col *= mix(0.55, 1.0, low);
-    a *= mix(0.6, 1.0, low);
+    col *= mix(0.35, 1.0, low);
+    a *= mix(0.28, 1.0, low);
     gl_FragColor = vec4(fog(col, vWorld), a);
     #include <colorspace_fragment>
   }
@@ -212,7 +212,9 @@ export const buildingFrag = /* glsl */ `
     float sky = 0.5 + 0.5 * n.y;
     vec3 col = base * (0.8 + 0.4 * sky);
     float moonFace = max(dot(n, uMoonDir), 0.0);
-    col += uHalo * moonFace * uMoonLight * (roof ? 0.12 : 0.28);
+    // 눈높이 가까이선 벽이 화면을 크게 덮으니 달빛을 줄여 실루엣 위주로 (멀수록 원래 세기)
+    float near = smoothstep(40.0, 400.0, length(vWorld - cameraPosition)) * 0.75 + 0.25;
+    col += uHalo * moonFace * uMoonLight * (roof ? 0.12 : 0.28) * mix(near, 1.0, smoothstep(30.0, 300.0, cameraPosition.y));
     float sunFace = max(dot(n, uSunDir), 0.0);
     vec3 dayCol = uCool * (0.22 + 0.38 * sunFace) + uInk2 * 0.5;
     col = mix(col, dayCol, uDay * uDay * 0.8);

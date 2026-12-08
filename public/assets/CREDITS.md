@@ -16,6 +16,9 @@
 - 지구본 육지: Natural Earth 50m land (public domain) — npm `world-atlas` (ISC)로 받아 `scripts/build-land-mask.mjs`로 0.1° 마스크 텍스처화 → `public/assets/globe/land-mask.png`
 - 장소 검색: Photon (komoot) / 역지오코딩: Nominatim — 데이터 © OpenStreetMap contributors (ODbL). 화면에 출처 표기
 - 지도 타일: OpenFreeMap (`tiles.openfreemap.org`, 키 없음) — OpenMapTiles 스키마, 데이터 © OpenStreetMap contributors (ODbL). 지도 화면에 출처 표기
+- 별: Yale Bright Star Catalog 5th ed. (Hoffleit & Warren, 퍼블릭 도메인) — JSON 변환본 github.com/brettonw/YaleBrightStarCatalog (`bsc5-short.json`)을 `scripts/build-stars.mjs`로 6.2등급까지 바이너리화 → `public/assets/stars/bsc5.bin`
+- 지형: AWS Terrain Tiles (Terrarium, `elevation-tiles-prod.s3.amazonaws.com`, 키 없음) — 원자료 SRTM·GMTED·ETOPO1 등 (NASA/USGS/NOAA, 퍼블릭 도메인). 하늘 화면에 출처 표기
+- 달 표면: 외부 텍스처 없이 셰이더로 생성 (`src/shaders/ground.ts`) — 바다 위치는 IAU 셀레노그래픽 좌표 근사
 - 지구본 지명 라벨: 프로젝트에서 직접 정리한 대양·국가·도시 이름과 대표 좌표 (`src/data/places.ts`)
 
 ## Favicon

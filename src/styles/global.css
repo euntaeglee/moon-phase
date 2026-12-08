@@ -10,6 +10,8 @@
   --halo: #f4e6b8;       /* 달 관련 강조 (방향 화살표, 현재값) */
   --dusk: #e7a77b;       /* 박명·일출몰 */
   --cool: #7fa6c9;       /* 지도 선, 보조 데이터 */
+  --mare: #8d8a84;       /* 달 바다(현무암) — 달 셰이더 */
+  --earthshine: #5f7896; /* 지구조 — 달 어두운 면 */
 
   --font-display: 'Instrument Serif', 'Noto Serif KR Subset', serif;
   --font-display-ko: 'Noto Serif KR Subset', 'Instrument Serif', serif;

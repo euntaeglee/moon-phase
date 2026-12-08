@@ -8,7 +8,7 @@
  */
 import { MapControls } from '@react-three/drei'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
-import { type RefObject, useCallback, useEffect, useMemo, useRef } from 'react'
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { type Origin, fromLocal, toLocal } from '../../data/tileMath'
@@ -20,18 +20,17 @@ import {
   flatVert,
   greenFrag,
   groundFrag,
-  moonDiscFrag,
-  moonDiscVert,
-  moonGlowFrag,
   roadFrag,
   skyFrag,
   skyVert,
-  starsFrag,
-  starsVert,
   waterFrag,
 } from '../../shaders/map'
 import { TOKENS } from '../../styles/tokens'
+import type { Mat3 } from '../../astro/sky'
+import { type HorizonProfile, loadHorizon } from '../../data/terrain'
+import type { Inset } from '../common/indicator'
 import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
+import { BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
 import { dayFactor, skyColors } from './sky'
 import { type TileGeoms, innerRect, useTiles } from './useTiles'
 
@@ -47,9 +46,20 @@ export interface MapSky {
   /** 하강 끝 시선 방향 (달, 또는 월출 방위의 지평선) */
   lookDir: V3
   below: boolean
+  /** J2000 적도 → 로컬 회전 (별) */
+  eqj: Mat3
+  /** 달 몸체 → 로컬 회전 (칭동·자전축) */
+  moonBody: Mat3
+  /** 달 실제 각지름(°) */
+  moonDiamDeg: number
 }
 
-export type MapMode = 'map' | 'descent' | 'hidden'
+export type MapMode = 'map' | 'descent' | 'ground' | 'hidden'
+
+export interface GroundLabels extends IndicatorEls {
+  /** RING_LABELS 순서의 방위 라벨 */
+  ring: RefObject<HTMLElement | null>[]
+}
 
 export interface MapSceneProps {
   origin: Origin
@@ -63,8 +73,19 @@ export interface MapSceneProps {
   reducedMotion?: boolean
   labels: { pin: RefObject<HTMLElement | null>; moon: RefObject<HTMLElement | null>; sun: RefObject<HTMLElement | null>; compass: RefObject<HTMLElement | null>[]; look: RefObject<HTMLElement | null> }
   altitudeRef: RefObject<HTMLElement | null>
+  ground: GroundLabels
+  /** 시야각 표시 요소 (GROUND) */
+  fovRef: RefObject<HTMLElement | null>
+  /** 달 강조 배율 (2.5 = 강조, 1 = 실제 크기) */
+  moonScale: number
+  /** 바뀌면 달(또는 월출 방위) 쪽으로 부드럽게 고개를 돌림 */
+  lookId: number
+  /** GROUND에서 시점 조작이 처음 일어났을 때 */
+  onInteract?: () => void
   onPick: (lat: number, lon: number) => void
   onExit: () => void
+  /** GROUND에서 더 넓게 축소 → 지도로 */
+  onUp: () => void
   onLanded: () => void
   onProgress?: (loaded: number, total: number) => void
 }
@@ -99,6 +120,7 @@ function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
 /** 시작은 천천히 → 중간 빠르게 → 착지 전 길게 감속 (DESIGN §5) */
 const descentEase = cubicBezier(0.62, 0, 0.12, 1)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
 /* ───────── 공유 uniform (한 번 만들고 매 프레임 값만 갱신) ───────── */
 function useShared() {
@@ -245,8 +267,8 @@ function Ground({ shared, onPick }: { shared: Shared; onPick: (x: number, z: num
   )
 }
 
-/* ───────── 하늘 + 별 + 달 ───────── */
-function Sky({ shared, sky, starsRef }: { shared: Shared; sky: MapSky; starsRef: RefObject<THREE.ShaderMaterial | null> }) {
+/* ───────── 하늘 + 별 ───────── */
+function Sky({ shared, sky, starU }: { shared: Shared; sky: MapSky; starU: StarUniforms }) {
   const domeMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -266,97 +288,19 @@ function Sky({ shared, sky, starsRef }: { shared: Shared; sky: MapSky; starsRef:
   uniforms.uSunAlt.value = (sky.sunAlt * Math.PI) / 180
   shared.uFogColor.value.copy(cols[1])
 
-  const { camera, gl } = useThree()
+  const { camera } = useThree()
   const dome = useRef<THREE.Mesh>(null)
-  const stars = useRef<THREE.Points>(null)
   useFrame(() => {
     dome.current?.position.copy(camera.position)
-    stars.current?.position.copy(camera.position)
   })
-
-  const starGeom = useMemo(() => {
-    let s = 11
-    const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646
-    const N = 1800
-    const pos = new Float32Array(N * 3)
-    const size = new Float32Array(N)
-    for (let i = 0; i < N; i++) {
-      const u = rnd() * 0.98 + 0.02 // 위쪽 반구만
-      const t = rnd() * Math.PI * 2
-      const r = Math.sqrt(1 - u * u)
-      pos.set([r * Math.cos(t) * 50000, u * 50000, r * Math.sin(t) * 50000], i * 3)
-      size[i] = 0.7 + Math.pow(rnd(), 7) * 2.8
-    }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
-    return g
-  }, [])
-  const starUniforms = useMemo(() => ({ uPixelRatio: { value: gl.getPixelRatio() }, uMoon: shared.uMoon, uOpacity: { value: 0 } }), [gl, shared])
 
   return (
     <>
       <mesh ref={dome} material={domeMat} renderOrder={-10} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[55000, 48, 24]} />
       </mesh>
-      <points ref={stars} geometry={starGeom} renderOrder={-9} frustumCulled={false} raycast={() => null}>
-        <shaderMaterial
-          ref={starsRef}
-          vertexShader={starsVert}
-          fragmentShader={starsFrag}
-          uniforms={starUniforms}
-          transparent
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-        />
-      </points>
+      <BscStars eqj={sky.eqj} uniforms={starU} />
     </>
-  )
-}
-
-/** 하늘의 달: 각지름 0.52° × 2.5배 강조 (PLAN §2.6) */
-const MOON_ANG_R = ((0.52 / 2) * 2.5 * Math.PI) / 180
-const MOON_D = 40000
-function SkyMoon({ shared, sky }: { shared: Shared; sky: MapSky }) {
-  const ref = useRef<THREE.Group>(null)
-  const { camera } = useThree()
-  const mats = useMemo(
-    () => ({
-      disc: new THREE.ShaderMaterial({
-        vertexShader: moonDiscVert,
-        fragmentShader: moonDiscFrag,
-        uniforms: { uSunDir: shared.uSunDir, uMoon: shared.uMoon, uInk1: shared.uInk1, uOpacity: { value: 1 } },
-        transparent: true,
-        depthWrite: false,
-      }),
-      // 빛무리: 밝을수록 진하게, 지평선 아래면 없음
-      glow: new THREE.ShaderMaterial({
-        vertexShader: moonDiscVert,
-        fragmentShader: moonGlowFrag,
-        uniforms: { uHalo: shared.uHalo, uOpacity: { value: 0 } },
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    }),
-    [shared],
-  )
-  useEffect(() => () => (mats.disc.dispose(), mats.glow.dispose()), [mats])
-  mats.glow.uniforms.uOpacity.value = (0.25 + 0.75 * Math.sqrt(sky.illumination)) * THREE.MathUtils.smoothstep(sky.moonAlt, -1.5, 2)
-  const dir = useMemo(() => new THREE.Vector3(...sky.moonDir), [sky.moonDir])
-  useFrame(() => {
-    ref.current?.position.copy(camera.position).addScaledVector(dir, MOON_D)
-  })
-  const s = Math.tan(MOON_ANG_R) * MOON_D
-  return (
-    <group ref={ref}>
-      <mesh scale={s * 9} material={mats.glow} renderOrder={-9} frustumCulled={false} raycast={() => null}>
-        <planeGeometry args={[2, 2]} />
-      </mesh>
-      <mesh scale={s} material={mats.disc} renderOrder={-8} frustumCulled={false} raycast={() => null}>
-        <planeGeometry args={[2, 2]} />
-      </mesh>
-    </group>
   )
 }
 
@@ -501,17 +445,48 @@ interface RigProps {
   skipId: number
   reducedMotion?: boolean
   shared: Shared
-  starsRef: RefObject<THREE.ShaderMaterial | null>
+  starU: StarUniforms
   scaleRef: RefObject<number>
+  /** GROUND HUD 보임 정도 0~1 (Rig가 씀) */
+  groundK: RefObject<number>
+  /** 지형 실루엣 보임 정도 0~1 (Rig가 씀) */
+  ridgeK: RefObject<number>
   altitudeRef: RefObject<HTMLElement | null>
+  fovRef: RefObject<HTMLElement | null>
+  lookTarget: THREE.Vector3
+  lookId: number
+  eyeVersion: number
   onExit: () => void
+  onUp: () => void
+  onInteract?: () => void
   onLanded: () => void
+  onEye: (x: number, z: number) => void
   eyeFor: () => THREE.Vector3
 }
 
-function Rig({ pin, sky, mode, enterId, skipId, reducedMotion, shared, starsRef, scaleRef, altitudeRef, onExit, onLanded, eyeFor }: RigProps) {
+/** GROUND 시야각 범위 (망원 줌, PLAN §2.6) */
+const FOV_MIN = 2
+const FOV_MAX = 70
+const PITCH_MIN = -25 * (Math.PI / 180)
+const PITCH_MAX = 88 * (Math.PI / 180)
+/** 최대 시야에서 이만큼 더 축소(휠 델타 누적)하면 지도로 */
+const UP_WHEEL = 900
+
+/** yaw(북=0, 시계방향)·pitch → 방향 */
+function yawPitchDir(yaw: number, pitch: number, out: THREE.Vector3) {
+  const c = Math.cos(pitch)
+  return out.set(Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c)
+}
+function dirYawPitch(d: THREE.Vector3): [number, number] {
+  const n = d.clone().normalize()
+  return [Math.atan2(n.x, -n.z), Math.asin(THREE.MathUtils.clamp(n.y, -1, 1))]
+}
+const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+function Rig(props: RigProps) {
+  const { pin, sky, mode, enterId, skipId, reducedMotion, shared, starU, scaleRef, groundK, ridgeK, altitudeRef, fovRef, lookTarget, lookId, eyeVersion, onExit, onUp, onInteract, onLanded, onEye, eyeFor } = props
   const controls = useRef<OrbitControlsImpl>(null)
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
   const cam = camera as THREE.PerspectiveCamera
   const enter = useRef<{ from: THREE.Vector3; fromT: THREE.Vector3; to: THREE.Vector3; t: number } | null>(null)
   const descent = useRef<{ s: THREE.Vector3; c1: THREE.Vector3; c2: THREE.Vector3; e: THREE.Vector3; look0: THREE.Vector3; look1: THREE.Vector3; t: number; fov0: number } | null>(null)
@@ -554,6 +529,7 @@ function Rig({ pin, sky, mode, enterId, skipId, reducedMotion, shared, starsRef,
     Dh.normalize()
     const e = eyeFor()
     shared.uPin.value.set(e.x, e.z)
+    onEye(e.x, e.z)
     const h = Math.max(s.y, 300)
     // 달 반대쪽 뒤에서 미끄러져 들어오며 고개를 듦
     const c1 = new THREE.Vector3(e.x, h * 0.42, e.z).addScaledVector(Dh, -h * 0.28)
@@ -566,6 +542,175 @@ function Rig({ pin, sky, mode, enterId, skipId, reducedMotion, shared, starsRef,
   useEffect(() => {
     if (descent.current) descent.current.t = 1
   }, [skipId])
+
+  /* ── GROUND: 1인칭 둘러보기 ── */
+  const look1 = useRef({ yaw: 0, pitch: 0, vy: 0, vp: 0, fov: END_FOV, anim: null as null | { y0: number; p0: number; y1: number; p1: number; t: number } })
+  const upAcc = useRef({ v: 0, t: 0 })
+  const interacted = useRef(false)
+  const touch = () => {
+    if (!interacted.current) {
+      interacted.current = true
+      onInteract?.()
+    }
+  }
+  // 하강 없이 바로 GROUND(공유 URL 등) → 눈높이에 놓기. 하강 끝에서 넘어오면 지금 시선 이어받기.
+  // effect는 첫 프레임보다 늦게 돌 수 있어(그 사이 시선이 0°로 덮임) 프레임 루프에서 한 번 실행한다
+  const groundInit = useRef(false)
+  const initGround = () => {
+    groundInit.current = true
+    enter.current = null
+    const L = look1.current
+    if (!landed.current) {
+      const e = eyeFor()
+      camera.position.copy(e)
+      shared.uPin.value.set(e.x, e.z)
+      onEye(e.x, e.z)
+      shared.uGrow.value = 1
+      shared.uClear.value = 1
+      ;[L.yaw, L.pitch] = dirYawPitch(new THREE.Vector3(...sky.lookDir))
+      L.fov = END_FOV
+      landed.current = true
+    } else {
+      const d = new THREE.Vector3()
+      camera.getWorldDirection(d)
+      ;[L.yaw, L.pitch] = dirYawPitch(d)
+      L.fov = cam.fov
+    }
+    L.vy = L.vp = 0
+    L.anim = null
+    upAcc.current.v = 0
+  }
+
+  // 타일이 다 오거나 위치가 바뀌면 눈 위치를 다시 (길 위로)
+  useEffect(() => {
+    if (mode !== 'ground') return
+    const e = eyeFor()
+    camera.position.copy(e)
+    shared.uPin.value.set(e.x, e.z)
+    onEye(e.x, e.z)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eyeVersion])
+
+  // 달 쪽으로 고개 돌리기
+  useEffect(() => {
+    if (mode !== 'ground' || !lookId) return
+    const L = look1.current
+    const [y1, p1] = dirYawPitch(lookTarget)
+    L.anim = { y0: L.yaw, p0: L.pitch, y1: L.yaw + wrapPi(y1 - L.yaw), p1: THREE.MathUtils.clamp(p1, PITCH_MIN, PITCH_MAX), t: reducedMotion ? 1 : 0 }
+    L.vy = L.vp = 0
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookId])
+
+  // 포인터·휠·키보드
+  useEffect(() => {
+    if (mode !== 'ground') return
+    const el = gl.domElement
+    const L = look1.current
+    const pts = new Map<number, { x: number; y: number }>()
+    let pinch = 0
+    let lastT = 0
+    const radPerPx = () => ((cam.fov * Math.PI) / 180) / Math.max(el.clientHeight, 1)
+    const down = (e: PointerEvent) => {
+      el.setPointerCapture(e.pointerId)
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      L.anim = null
+      L.vy = L.vp = 0
+      lastT = performance.now()
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()]
+        pinch = Math.hypot(a.x - b.x, a.y - b.y)
+      }
+      el.style.cursor = 'grabbing'
+      touch()
+    }
+    const move = (e: PointerEvent) => {
+      const p = pts.get(e.pointerId)
+      if (!p) return
+      const dx = e.clientX - p.x
+      const dy = e.clientY - p.y
+      p.x = e.clientX
+      p.y = e.clientY
+      if (pts.size >= 2) {
+        const [a, b] = [...pts.values()]
+        const d = Math.hypot(a.x - b.x, a.y - b.y)
+        if (pinch > 0 && d > 0) L.fov = THREE.MathUtils.clamp(L.fov * (pinch / d), FOV_MIN, FOV_MAX)
+        pinch = d
+        return
+      }
+      const k = radPerPx()
+      const now = performance.now()
+      const dt = Math.max((now - lastT) / 1000, 1 / 120)
+      lastT = now
+      // 하늘을 잡아끄는 느낌: 오른쪽으로 끌면 시선은 왼쪽
+      L.yaw -= dx * k
+      L.pitch = THREE.MathUtils.clamp(L.pitch + dy * k, PITCH_MIN, PITCH_MAX)
+      L.vy = THREE.MathUtils.lerp(L.vy, (-dx * k) / dt, 0.5)
+      L.vp = THREE.MathUtils.lerp(L.vp, (dy * k) / dt, 0.5)
+    }
+    const up = (e: PointerEvent) => {
+      pts.delete(e.pointerId)
+      if (pts.size < 2) pinch = 0
+      if (!pts.size) el.style.cursor = 'grab'
+      // 잠깐 멈췄다 놓으면 관성 없음
+      if (performance.now() - lastT > 90) L.vy = L.vp = 0
+    }
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      touch()
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY
+      if (dy > 0 && L.fov >= FOV_MAX - 0.5) {
+        const now = performance.now()
+        if (now - upAcc.current.t > 700) upAcc.current.v = 0
+        upAcc.current.t = now
+        upAcc.current.v += dy
+        if (upAcc.current.v > UP_WHEEL) {
+          upAcc.current.v = 0
+          onUp()
+        }
+        return
+      }
+      upAcc.current.v = 0
+      L.fov = THREE.MathUtils.clamp(L.fov * Math.exp(dy * 0.0015), FOV_MIN, FOV_MAX)
+    }
+    const key = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return
+      const step = ((cam.fov / 60) * 1.6) as number
+      let used = true
+      if (e.key === 'ArrowLeft') L.vy -= step
+      else if (e.key === 'ArrowRight') L.vy += step
+      else if (e.key === 'ArrowUp') L.vp += step
+      else if (e.key === 'ArrowDown') L.vp -= step
+      else if (e.key === '+' || e.key === '=') L.fov = THREE.MathUtils.clamp(L.fov / 1.25, FOV_MIN, FOV_MAX)
+      else if (e.key === '-' || e.key === '_') L.fov = THREE.MathUtils.clamp(L.fov * 1.25, FOV_MIN, FOV_MAX)
+      else used = false
+      if (used) {
+        L.anim = null
+        e.preventDefault()
+        touch()
+      }
+    }
+    el.style.cursor = 'grab'
+    el.addEventListener('pointerdown', down)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+    el.addEventListener('wheel', wheel, { passive: false })
+    window.addEventListener('keydown', key)
+    return () => {
+      el.style.cursor = ''
+      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+      el.removeEventListener('wheel', wheel)
+      window.removeEventListener('keydown', key)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, gl])
+
+  const lookV = useMemo(() => new THREE.Vector3(), [])
+  const lastFov = useRef(-1)
 
   const bez = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, t: number, out: THREE.Vector3) => {
     const u = 1 - t
@@ -613,12 +758,47 @@ function Rig({ pin, sky, mode, enterId, skipId, reducedMotion, shared, starsRef,
       }
     }
 
+    if (mode !== 'ground') groundInit.current = false
+    else if (!groundInit.current) initGround()
+    if (mode === 'ground') {
+      const L = look1.current
+      if (L.anim) {
+        L.anim.t = Math.min(1, L.anim.t + dt / 1.1)
+        const k = easeInOut(L.anim.t)
+        L.yaw = THREE.MathUtils.lerp(L.anim.y0, L.anim.y1, k)
+        L.pitch = THREE.MathUtils.lerp(L.anim.p0, L.anim.p1, k)
+        if (L.anim.t >= 1) L.anim = null
+      } else {
+        L.yaw += L.vy * dt
+        L.pitch = THREE.MathUtils.clamp(L.pitch + L.vp * dt, PITCH_MIN, PITCH_MAX)
+        const damp = Math.exp(-dt * 4.5)
+        L.vy *= damp
+        L.vp *= damp
+      }
+      cam.fov += (L.fov - cam.fov) * (1 - Math.exp(-dt * 12))
+      cam.updateProjectionMatrix()
+      camera.up.set(0, 1, 0)
+      camera.lookAt(lookV.copy(camera.position).add(yawPitchDir(L.yaw, L.pitch, tmp)))
+      const f = Math.round(cam.fov * 10)
+      if (fovRef.current && f !== lastFov.current) {
+        lastFov.current = f
+        const zoom = END_FOV / cam.fov
+        fovRef.current.textContent = zoom >= 1.15 ? `×${zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}` : `${Math.round(cam.fov)}°`
+      }
+    }
+
     // 카메라 높이 → 표식 크기, 안개, 별
     const h = Math.max(camera.position.y, 1)
     scaleRef.current = h
     const eyeK = 1 - THREE.MathUtils.smoothstep(h, 30, 2500)
     shared.uFogDensity.value = THREE.MathUtils.lerp(FOG_MAP, FOG_EYE, eyeK)
-    if (starsRef.current) starsRef.current.uniforms.uOpacity.value = (1 - day) * THREE.MathUtils.smoothstep(1 - h / 2500, 0.2, 1)
+    starU.uOpacity.value = THREE.MathUtils.smoothstep(1 - h / 2500, 0.2, 1) * (1 - 0.92 * day)
+    starU.uLimit.value = 6.0 - 3.6 * day - 1.1 * shared.uMoonLight.value
+    starU.uZoom.value = END_FOV / cam.fov
+    starU.uTime.value = shared.uTime.value
+    const gTarget = mode === 'ground' ? 1 : 0
+    groundK.current += (gTarget - groundK.current) * (1 - Math.exp(-dt * 3))
+    ridgeK.current = Math.max(groundK.current, 1 - THREE.MathUtils.smoothstep(h, 80, 900))
     if (altitudeRef.current) altitudeRef.current.textContent = `${Math.round(h).toLocaleString()} m`
 
     // 아주 멀리 축소 → 지구본으로
@@ -640,6 +820,8 @@ function Rig({ pin, sky, mode, enterId, skipId, reducedMotion, shared, starsRef,
     }
   })
 
+  // GROUND에선 지도 컨트롤을 아예 뗀다 (꺼져 있어도 update()가 카메라를 target에서 minDistance로 밀어냄)
+  if (mode === 'ground') return null
   return (
     <MapControls
       ref={controls}
@@ -657,12 +839,27 @@ function Rig({ pin, sky, mode, enterId, skipId, reducedMotion, shared, starsRef,
 }
 
 function World(props: MapSceneProps) {
-  const { origin, place, sky, mode, enterId, skipId, reducedMotion, labels, altitudeRef, onPick, onExit, onLanded, onProgress } = props
+  const { origin, place, sky, mode, enterId, skipId, reducedMotion, labels, ground, altitudeRef, fovRef, moonScale, lookId, onInteract, onPick, onExit, onUp, onLanded, onProgress } = props
   const shared = useShared()
-  const starsRef = useRef<THREE.ShaderMaterial>(null)
+  const starU = useMemo<StarUniforms>(() => ({ uOpacity: { value: 0 }, uLimit: { value: 6 }, uZoom: { value: 1 }, uTime: { value: 0 } }), [])
   const scaleRef = useRef(TOP_H)
+  const groundK = useRef(0)
+  const ridgeK = useRef(0)
+  const moonScaleRef = useRef(moonScale)
+  const { size } = useThree()
   const { tiles, loaded, total } = useTiles(origin)
   useEffect(() => onProgress?.(loaded, total), [loaded, total, onProgress])
+  // 타일이 다 오면 눈 위치를 다시 잡는다 (GROUND)
+  const [eyeVersion, setEyeVersion] = useState(0)
+  const allLoaded = total > 0 && loaded >= total
+  useEffect(() => {
+    if (allLoaded) setEyeVersion((n) => n + 1)
+  }, [allLoaded, origin])
+
+  // 달 크기: 강조 ↔ 실제 크기를 부드럽게
+  useFrame((_, dt) => {
+    moonScaleRef.current += (moonScale - moonScaleRef.current) * (1 - Math.exp(-dt * 5))
+  })
 
   const inner = useMemo(() => {
     const [a, b, c, d] = innerRect(origin)
@@ -676,6 +873,22 @@ function World(props: MapSceneProps) {
   const tilesRef = useRef(tiles)
   tilesRef.current = tiles
   const eyeFor = useCallback(() => findEye(tilesRef.current, pin), [pin])
+  useEffect(() => setEyeVersion((n) => n + 1), [pin])
+
+  // 지평선 산 실루엣: 눈 위치가 정해지면 (하강 시작·GROUND 진입) 지형 타일로 계산
+  const [eye, setEye] = useState<[number, number] | null>(null)
+  const onEye = useCallback((x: number, z: number) => {
+    const q = (v: number) => Math.round(v / 150) * 150
+    setEye((p) => (p && p[0] === q(x) && p[1] === q(z) ? p : [q(x), q(z)]))
+  }, [])
+  const [profile, setProfile] = useState<HorizonProfile | null>(null)
+  useEffect(() => {
+    if (!eye) return
+    const ac = new AbortController()
+    loadHorizon(origin, eye[0], eye[1], ac.signal).then((p) => !ac.signal.aborted && setProfile(p))
+    return () => ac.abort()
+  }, [eye, origin])
+  const ridgeColors = useMemo<RidgeColors>(() => ({ near: new THREE.Color(), far: new THREE.Color(), line: C(TOKENS.cool) }), [])
 
   {
     const h = Math.hypot(sky.lookDir[0], sky.lookDir[2]) || 1
@@ -687,6 +900,23 @@ function World(props: MapSceneProps) {
   shared.uSunDir.value.set(...sky.sunDir)
   shared.uDay.value = dayFactor(sky.sunAlt)
   shared.uMoonLight.value = Math.sqrt(sky.illumination) * THREE.MathUtils.smoothstep(sky.moonAlt, -1, 4)
+  {
+    // 가까운 능선은 잉크, 먼 능선은 지평선 하늘색으로 (대기 원근)
+    const fogC = skyColors(sky.sunAlt)[1]
+    const day = shared.uDay.value
+    ridgeColors.near.copy(shared.uInk0.value).lerp(shared.uInk2.value, 0.35 + 0.4 * day).lerp(fogC, 0.12 + 0.25 * day)
+    ridgeColors.far.copy(fogC).lerp(shared.uInk1.value, 0.28 - 0.18 * day)
+  }
+  const moonDir = useMemo(() => new THREE.Vector3(...sky.moonDir), [sky.moonDir])
+  const sunDirV = useMemo(() => new THREE.Vector3(...sky.sunDir), [sky.sunDir])
+  // 화살표가 가리킬 곳: 떠 있으면 달, 아니면 월출 방위의 지평선
+  const target = useMemo(() => {
+    if (!sky.below) return moonDir
+    const d = new THREE.Vector3(sky.lookDir[0], 0, sky.lookDir[2])
+    return d.lengthSq() > 1e-9 ? d.normalize() : new THREE.Vector3(0, 0, -1)
+  }, [sky.below, sky.lookDir, moonDir])
+  const insetRef = useRef<Inset>({ top: 64, right: 56, bottom: 120, left: 56 })
+  insetRef.current = size.width < 700 ? { top: 56, right: 30, bottom: 150, left: 30 } : { top: 64, right: 60, bottom: 130, left: 60 }
 
   const moonAz = useMemo(() => ((Math.atan2(sky.lookDir[0], -sky.lookDir[2]) * 180) / Math.PI + 360) % 360, [sky.lookDir])
   const sunAz = useMemo(() => ((Math.atan2(sky.sunDir[0], -sky.sunDir[2]) * 180) / Math.PI + 360) % 360, [sky.sunDir])
@@ -710,20 +940,37 @@ function World(props: MapSceneProps) {
       },
     }))
     const lookD = new THREE.Vector3(...sky.lookDir).normalize()
+    const ring = ground.ring.map((el, i) => ({
+      el,
+      update: (out: THREE.Vector3, cam: THREE.Camera) => (ringLabelPos(RING_LABELS[i], cam.position, out), groundK.current),
+    }))
     return [
-      // 하강 끝: 달(또는 월출 방위 지평선)을 가리키는 표식
-      { el: labels.look, update: (out, cam) => (out.copy(cam.position).addScaledVector(lookD, 3000), THREE.MathUtils.smoothstep(shared.uClear.value, 0.6, 1)) },
+      // 하강 끝: 달(또는 월출 방위 지평선)을 가리키는 표식 (GROUND에선 화살표/마커가 대신)
+      { el: labels.look, update: (out, cam) => (out.copy(cam.position).addScaledVector(lookD, 3000), THREE.MathUtils.smoothstep(shared.uClear.value, 0.6, 1) * (1 - groundK.current)) },
+      ...ring,
       { el: labels.pin, update: (out) => (out.copy(pin), fadeLow()) },
       { el: labels.moon, update: (out) => (along(moonAz, 1.55, out), fadeLow()) },
       { el: labels.sun, update: (out) => (along(sunAz, 1.4, out), fadeLow() * 0.85) },
       ...compass,
     ]
-  }, [labels, pin, moonAz, sunAz, sky.lookDir, shared])
+  }, [labels, ground, pin, moonAz, sunAz, sky.lookDir, shared])
 
   return (
     <>
-      <Sky shared={shared} sky={sky} starsRef={starsRef} />
-      <SkyMoon shared={shared} sky={sky} />
+      <Sky shared={shared} sky={sky} starU={starU} />
+      <MoonSphere
+        dir={moonDir}
+        body={sky.moonBody}
+        sunDir={sunDirV}
+        diamDeg={sky.moonDiamDeg}
+        scaleRef={moonScaleRef}
+        illumination={sky.illumination}
+        moonAlt={sky.moonAlt}
+        day={shared.uDay.value}
+      />
+      {profile && <Ridges profile={profile} colors={ridgeColors} moonAz={moonAz} moonLight={shared.uMoonLight.value} opacityRef={ridgeK} />}
+      <HorizonRing opacityRef={groundK} />
+      <MoonIndicator target={target} els={ground} opacityRef={groundK} insetRef={insetRef} />
       <Ground
         shared={shared}
         onPick={(x, z) => {
@@ -744,11 +991,20 @@ function World(props: MapSceneProps) {
         skipId={skipId}
         reducedMotion={reducedMotion}
         shared={shared}
-        starsRef={starsRef}
+        starU={starU}
         scaleRef={scaleRef}
+        groundK={groundK}
+        ridgeK={ridgeK}
         altitudeRef={altitudeRef}
+        fovRef={fovRef}
+        lookTarget={target}
+        lookId={lookId}
+        eyeVersion={eyeVersion}
         onExit={onExit}
+        onUp={onUp}
+        onInteract={onInteract}
         onLanded={onLanded}
+        onEye={onEye}
         eyeFor={eyeFor}
       />
       <ScreenLabels items={labelItems} />

@@ -1,5 +1,5 @@
 /**
- * 단계: intro → globe → map → descent → ground(현재는 2D 히어로, 3D는 M4)
+ * 단계: intro → globe → map → descent → ground(1인칭 하늘, 지도와 같은 3D 세계 · WebGL 없으면 2D 히어로)
  * 지구본·지도 캔버스는 한 번 띄우면 숨겨 두고 유지(렌더 정지) → 단계 사이를 크로스페이드.
  * 정보 패널은 모든 단계에서 오른쪽에 유지.
  */
@@ -13,6 +13,7 @@ import GlobeStage, { loadGlobeScene } from './ui/GlobeStage'
 import InfoPanel from './ui/InfoPanel'
 import Intro from './ui/Intro'
 import type { MapMode } from './scenes/Map/MapScene'
+import { hasWebGL } from './ui/GlobeStage'
 import { Hero, HorizonStrip, TopBar } from './ui/Stage'
 import './ui/ui.css'
 
@@ -77,10 +78,13 @@ export default function App() {
     if (stage === 'map' && prev !== 'descent') setEnterId((n) => n + 1)
     if (stage === 'globe' && prev !== 'intro') setReturnId((n) => n + 1)
   }
-  const mapActive = stage === 'map' || stage === 'descent'
+  // 하늘(ground)도 지도와 같은 3D 세계에서 — WebGL이 없으면 2D 히어로로 폴백
+  const [webgl] = useState(hasWebGL)
+  const mapActive = stage === 'map' || stage === 'descent' || (stage === 'ground' && webgl)
   const [mapMounted, setMapMounted] = useState(false)
-  if (mapActive && !mapMounted) setMapMounted(true)
-  const mapMode: MapMode = stage === 'map' ? 'map' : stage === 'descent' ? 'descent' : 'hidden'
+  // 공유 URL로 바로 하늘에 오면 인트로 동안 지도·하늘 코드와 타일을 미리 받는다
+  if ((mapActive || (stage === 'intro' && after === 'ground' && webgl)) && !mapMounted) setMapMounted(true)
+  const mapMode: MapMode = stage === 'map' ? 'map' : stage === 'descent' ? 'descent' : stage === 'ground' && webgl ? 'ground' : 'hidden'
 
   const landTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(landTimer.current), [])
@@ -93,7 +97,7 @@ export default function App() {
   const toMap = useCallback(() => setStage('map'), [setStage])
   const toGlobe = useCallback(() => setStage('globe'), [setStage])
   const toDescent = useCallback(() => setStage('descent'), [setStage])
-  const showGround = !showGlobe && !mapActive
+  const showGround = !showGlobe && !mapActive && stage !== 'intro'
 
   return (
     <div className={`app app-${stage === 'intro' ? after : stage}`}>
@@ -101,7 +105,7 @@ export default function App() {
       {globeMounted && <GlobeStage active={showGlobe} returnId={returnId} onEnter={toMap} onReady={onGlobeReady} />}
       {mapMounted && (
         <Suspense fallback={null}>
-          <MapStage mode={mapMode} enterId={enterId} onDescend={toDescent} onExit={toGlobe} onLanded={onLanded} />
+          <MapStage mode={mapMode} enterId={enterId} onDescend={toDescent} onExit={toGlobe} onUp={toMap} onLanded={onLanded} />
         </Suspense>
       )}
       {showGround && (

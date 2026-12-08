@@ -4,15 +4,18 @@
  * 타일이 실패해도 바닥 격자·핀·방위선은 남는다.
  */
 import { Component, type ReactNode, Suspense, createRef, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { moonLookTarget, getMoonState, horizonToVec } from '../astro/moon'
+import { brightLimbAngle, moonLookTarget, getMoonState, horizonToVec } from '../astro/moon'
+import { eqjToLocal, moonBodyToLocal } from '../astro/sky'
 import { compassIndex } from '../astro/events'
 import type { Origin } from '../data/tileMath'
 import { toLocal } from '../data/tileMath'
 import { useT } from '../i18n'
-import { fmtTime } from '../i18n/format'
+import { fmtRelative, fmtTime } from '../i18n/format'
 import type { MapMode, MapSky } from '../scenes/Map/MapScene'
+import { RING_LABELS } from '../scenes/Map/ground'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
+import MoonGlyph from './MoonGlyph'
 
 export const loadMapScene = () => import('../scenes/Map/MapScene')
 const MapScene = lazy(loadMapScene)
@@ -42,10 +45,12 @@ interface MapStageProps {
   enterId: number
   onDescend: () => void
   onExit: () => void
+  /** GROUND → 지도 */
+  onUp: () => void
   onLanded: () => void
 }
 
-export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }: MapStageProps) {
+export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLanded }: MapStageProps) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -63,10 +68,11 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
     if (Math.hypot(x, z) > REORIGIN_M) setOrigin({ lat: place.lat, lon: place.lon })
   }, [place.lat, place.lon, origin])
 
-  // 하늘 상태 — 분 단위로 충분
-  const minute = Math.floor(now / 60000)
-  const { sky, look, moonAz, sunAz } = useMemo(() => {
-    const d = new Date(minute * 60000)
+  // 하늘 상태 — 지도는 분 단위, 땅 위(망원 줌)에선 10초 단위
+  const bucketMs = mode === 'ground' ? 10000 : 60000
+  const bucket = Math.floor(now / bucketMs) * bucketMs
+  const { sky, look, moon, moonAz, sunAz } = useMemo(() => {
+    const d = new Date(bucket)
     const m = getMoonState(d, place)
     const look = moonLookTarget(d, place)
     const sky: MapSky = {
@@ -77,9 +83,12 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
       illumination: m.illumination,
       lookDir: horizonToVec({ azimuth: look.azimuth, altitude: look.altitude }),
       below: look.below,
+      eqj: eqjToLocal(d, place),
+      moonBody: moonBodyToLocal(d, place),
+      moonDiamDeg: m.apparentDiameterDeg,
     }
-    return { sky, look, moonAz: look.azimuth, sunAz: m.sunHorizon.azimuth }
-  }, [minute, place])
+    return { sky, look, moon: { ...m, limbAngle: brightLimbAngle(m.direction, m.sunDirection) }, moonAz: look.azimuth, sunAz: m.sunHorizon.azimuth }
+  }, [bucket, place])
 
   const [progress, setProgress] = useState<[number, number]>([0, 0])
   const onProgress = useCallback((a: number, b: number) => setProgress((p) => (p[0] === a && p[1] === b ? p : [a, b])), [])
@@ -93,6 +102,18 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
   const compassRefs = useMemo(() => [0, 1, 2, 3].map(() => createRef<HTMLDivElement>()), [])
   const lookRef = useRef<HTMLDivElement>(null)
   const labels = useMemo(() => ({ pin: pinRef, moon: moonRef, sun: sunRef, compass: compassRefs, look: lookRef }), [compassRefs])
+  // GROUND HUD
+  const ringRefs = useMemo(() => RING_LABELS.map(() => createRef<HTMLDivElement>()), [])
+  const markerRef = useRef<HTMLDivElement>(null)
+  const arrowRef = useRef<HTMLButtonElement>(null)
+  const arrowDegRef = useRef<HTMLSpanElement>(null)
+  const fovRef = useRef<HTMLSpanElement>(null)
+  const ground = useMemo(() => ({ ring: ringRefs, marker: markerRef, arrow: arrowRef, arrowDeg: arrowDegRef }), [ringRefs])
+  const [emphasis, setEmphasis] = useState(true)
+  const [lookId, setLookId] = useState(0)
+  const [interacted, setInteracted] = useState(false)
+  const onInteract = useCallback(() => setInteracted(true), [])
+  const touchDevice = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
 
   const active = mode !== 'hidden'
   const name = placeDisplayName(place, t.location.default) ?? fmtLatLon(place.lat, place.lon)
@@ -101,6 +122,11 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
     ? [t.map.moonBelow, look.rise ? t.map.riseAt(fmtTime(look.rise, lang, place.tz)) : null, deg(moonAz)].filter(Boolean).join(' · ')
     : `${t.map.moonUp} · ${deg(moonAz)} · ${t.panel.altitude} ${Math.round(look.altitude)}°`
   const loading = progress[1] > 0 && progress[0] < progress[1]
+  const ringText = (az: number) => (az % 90 === 0 ? t.compass[az / 22.5] : az % 45 === 0 ? t.compass[az / 22.5] : String(az))
+  const ringKind = (az: number) => (az % 90 === 0 ? 'is-cardinal' : az % 45 === 0 ? 'is-inter' : 'is-num')
+  const markerText = look.below
+    ? `${t.ground.below} · ${look.rise ? t.ground.riseIn(fmtTime(look.rise, lang, place.tz), fmtRelative(look.rise, new Date(now), t)) : t.ground.noRise}`
+    : t.ground.position(t.compass[compassIndex(moonAz)], Math.round(moonAz), Math.round(moon.horizon.altitude))
 
   const fallback = (
     <div className="map-fallback">
@@ -122,8 +148,14 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
               reducedMotion={reducedMotion}
               labels={labels}
               altitudeRef={altRef}
+              ground={ground}
+              fovRef={fovRef}
+              moonScale={emphasis ? 2.5 : 1}
+              lookId={lookId}
+              onInteract={onInteract}
               onPick={onPick}
               onExit={onExit}
+              onUp={onUp}
               onLanded={onLanded}
               onProgress={onProgress}
             />
@@ -156,7 +188,35 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
             <span>{t.compass[i * 4]}</span>
           </div>
         ))}
+        {RING_LABELS.map((az, i) => (
+          <div key={az} ref={ringRefs[i]} className={`map-label ring-label ${ringKind(az)}`} style={{ opacity: 0 }}>
+            <span>{ringText(az)}</span>
+          </div>
+        ))}
+        <div ref={markerRef} className={`moon-marker${look.below ? ' is-below' : ''}`} style={{ opacity: 0 }}>
+          <i aria-hidden />
+          <span>{markerText}</span>
+        </div>
       </div>
+
+      {mode !== 'hidden' && (
+        <button
+          ref={arrowRef}
+          className={`moon-arrow${look.below ? ' is-below' : ''}`}
+          style={{ opacity: 0, pointerEvents: 'none' }}
+          onClick={() => setLookId((n) => n + 1)}
+          aria-label={look.below ? t.ground.toRise : t.ground.toMoon}
+          title={look.below ? t.ground.toRise : t.ground.toMoon}
+        >
+          <svg className="moon-arrow-chevron" viewBox="0 0 24 24" aria-hidden>
+            <path d="M9 5l7 7-7 7" />
+          </svg>
+          <span className="moon-arrow-body">
+            <MoonGlyph size={16} illumination={moon.illumination} limbAngle={moon.limbAngle} earthshine={0.1} />
+            <span ref={arrowDegRef} className="moon-arrow-deg" />
+          </span>
+        </button>
+      )}
 
       {mode === 'map' && (
         <>
@@ -207,6 +267,27 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }:
             </p>
           )}
         </>
+      )}
+
+      {mode === 'ground' && (
+        <div className="ground-hud">
+          <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
+          <div className="ground-controls">
+            <div className="seg" role="group" aria-label={t.ground.sizeLabel} title={t.ground.emphasisNote}>
+              <button aria-pressed={emphasis} onClick={() => setEmphasis(true)}>
+                {t.ground.emphasis}
+              </button>
+              <button aria-pressed={!emphasis} onClick={() => setEmphasis(false)}>
+                {t.ground.realSize}
+              </button>
+            </div>
+            <p className="ground-fov">
+              <span className="eyebrow">{t.ground.fov}</span>
+              <span ref={fovRef} className="ground-fov-num" />
+            </p>
+          </div>
+          <p className="ground-attr">{t.ground.attribution}</p>
+        </div>
       )}
 
       {mode === 'descent' && (

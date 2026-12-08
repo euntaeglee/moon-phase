@@ -10,6 +10,8 @@ export const TOKENS = {
   halo: '#f4e6b8',
   dusk: '#e7a77b',
   cool: '#7fa6c9',
+  mare: '#8d8a84',
+  earthshine: '#5f7896',
   skyNightHorizon: '#0d1526',
 } as const
 
