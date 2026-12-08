@@ -16,8 +16,8 @@ import type { Vec3 } from '../../astro/moon'
 import {
   atmosphereFrag,
   atmosphereVert,
-  dotsFrag,
-  dotsVert,
+  landFrag,
+  landVert,
   glowFrag,
   glowVert,
   moonFrag,
@@ -28,7 +28,9 @@ import {
   starsVert,
 } from '../../shaders/globe'
 import { TOKENS } from '../../styles/tokens'
-import { type LandDots, loadLandDots } from './landDots'
+import { loadLandMask } from './landMask'
+import { dotLevel, labelTier } from './lod'
+import { PLACES } from '../../data/places'
 
 /** 축소 표시한 달 궤도 반지름 (지구 반지름 = 1). 실제는 ≈ 60 */
 export const ORBIT_R = 2.05
@@ -56,6 +58,8 @@ export interface GlobeSceneProps {
   onFlightDone?: () => void
   /** 사용자가 충분히 확대함 → 화면 중심 지점으로 지도 진입 요청 */
   onDive?: (lat: number, lon: number) => void
+  /** 지명 라벨 DOM (PLACES 순서). key가 바뀌면(언어) 크기를 다시 잰다 */
+  places?: { els: RefObject<(HTMLElement | null)[]>; key: string }
 }
 
 export interface GlobeFlight {
@@ -117,33 +121,36 @@ function Ocean({ sun, onPick }: { sun: THREE.Vector3; onPick: (lat: number, lon:
   )
 }
 
-/* ───────── 육지 도트 ───────── */
-function Land({ dots, sun }: { dots: LandDots; sun: THREE.Vector3 }) {
-  const { gl } = useThree()
-  const geom = useMemo(() => {
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(dots.positions, 3))
-    g.setAttribute('aInland', new THREE.BufferAttribute(dots.inland, 1))
-    return g
-  }, [dots])
-  const uniforms = useMemo(
-    () => ({
-      uSun: { value: new THREE.Vector3() },
-      uSize: { value: 15 },
-      uPixelRatio: { value: 1 },
-      uMoon: { value: C(TOKENS.moon) },
-      uCool: { value: C(TOKENS.cool) },
-      uDusk: { value: C(TOKENS.dusk) },
-    }),
-    [],
+/* ───────── 육지 도트 (절차적 — 확대할수록 촘촘) ───────── */
+function Land({ mask, sun }: { mask: THREE.Texture; sun: THREE.Vector3 }) {
+  const { camera } = useThree()
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: landVert,
+        fragmentShader: landFrag,
+        uniforms: {
+          uMask: { value: mask },
+          uSun: { value: new THREE.Vector3() },
+          uLevel: { value: 0 },
+          uMoon: { value: C(TOKENS.moon) },
+          uCool: { value: C(TOKENS.cool) },
+          uDusk: { value: C(TOKENS.dusk) },
+        },
+        transparent: true,
+        depthWrite: false,
+      }),
+    [mask],
   )
-  uniforms.uSun.value.copy(sun)
-  uniforms.uPixelRatio.value = gl.getPixelRatio()
-  useEffect(() => () => geom.dispose(), [geom])
+  useEffect(() => () => mat.dispose(), [mat])
+  mat.uniforms.uSun.value.copy(sun)
+  useFrame(() => {
+    mat.uniforms.uLevel.value = dotLevel(camera.position.length())
+  })
   return (
-    <points geometry={geom} raycast={() => null}>
-      <shaderMaterial vertexShader={dotsVert} fragmentShader={dotsFrag} uniforms={uniforms} transparent depthWrite={false} />
-    </points>
+    <mesh material={mat} scale={1.0015} raycast={() => null}>
+      <sphereGeometry args={[1, 192, 128]} />
+    </mesh>
   )
 }
 
@@ -309,6 +316,69 @@ function LabelTracker({ items }: { items: { el: RefObject<HTMLElement | null>; p
       }
       el.style.transform = `translate3d(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px, 0)`
       el.style.opacity = String(vis)
+    }
+  })
+  return null
+}
+
+/**
+ * 지명 라벨 — 확대 단계(tier)·카메라를 향하는 정도로 거르고, 화면에서 겹치면 우선순위(배열 순서) 낮은 것을 숨김.
+ * 핀 라벨 자리는 먼저 비워 둔다. 투명도 전환은 CSS transition.
+ */
+const PLACE_POS = PLACES.map((p) => v3(latLonToThree(p.lat, p.lon)))
+type Rect = [number, number, number, number]
+const PAD = 6
+const overlaps = (a: Rect, b: Rect) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
+
+function PlaceLabels({ els, sizeKey, pin, pinEl }: { els: RefObject<(HTMLElement | null)[]>; sizeKey: string; pin: THREE.Vector3; pinEl: RefObject<HTMLElement | null> }) {
+  const { camera, size } = useThree()
+  const sizes = useRef<Map<HTMLElement, [number, number]>>(new Map())
+  useEffect(() => sizes.current.clear(), [sizeKey])
+  const v = useMemo(() => new THREE.Vector3(), [])
+  const camDir = useMemo(() => new THREE.Vector3(), [])
+  const measure = (el: HTMLElement): [number, number] => {
+    let s = sizes.current.get(el)
+    if (!s) {
+      const sp = el.firstElementChild as HTMLElement | null
+      s = [sp?.offsetWidth ?? 0, sp?.offsetHeight ?? 0]
+      if (s[0] > 0) sizes.current.set(el, s)
+    }
+    return s
+  }
+  const toScreen = (p: THREE.Vector3) => {
+    v.copy(p).project(camera)
+    return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height] as const
+  }
+  useFrame(() => {
+    const list = els.current
+    if (!list) return
+    camera.updateMatrixWorld()
+    const dist = camera.position.length()
+    const maxTier = labelTier(dist)
+    camDir.copy(camera.position).normalize()
+    const taken: Rect[] = []
+    // 핀 라벨 자리 (라벨은 핀 오른쪽 알약)
+    const pe = pinEl.current
+    if (pe && camDir.dot(pin) > 0.12) {
+      const [x, y] = toScreen(pin)
+      const [w, h] = measure(pe)
+      taken.push([x - 10, y - h / 2 - PAD, x + 14 + w + PAD, y + h / 2 + PAD])
+    }
+    for (let i = 0; i < PLACES.length; i++) {
+      const el = list[i]
+      if (!el) continue
+      const p = PLACES[i]
+      const facing = camDir.dot(PLACE_POS[i])
+      let vis = p.tier <= maxTier ? THREE.MathUtils.smoothstep(facing, 0.3, 0.55) : 0
+      const [x, y] = toScreen(PLACE_POS[i])
+      if (vis > 0) {
+        const [w, h] = measure(el)
+        const r: Rect = p.kind === 'city' ? [x - 4, y - h / 2 - PAD, x + 8 + w + PAD, y + h / 2 + PAD] : [x - w / 2 - PAD, y - h / 2 - PAD, x + w / 2 + PAD, y + h / 2 + PAD]
+        if (r[2] < 0 || r[0] > size.width || r[3] < 0 || r[1] > size.height || taken.some((t) => overlaps(t, r))) vis = 0
+        else taken.push(r)
+      }
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
+      el.style.opacity = vis > 0.02 ? vis.toFixed(2) : '0'
     }
   })
   return null
@@ -481,12 +551,12 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null
 }
 
-function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive }: GlobeSceneProps) {
+function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, places }: GlobeSceneProps) {
   const { sky, orbit } = useSky(time)
-  const [dots, setDots] = useState<LandDots | null | undefined>(undefined)
+  const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
     let live = true
-    loadLandDots().then((d) => live && setDots(d))
+    loadLandMask().then((m) => live && setMask(m))
     return () => {
       live = false
     }
@@ -504,13 +574,14 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
     <>
       <Stars />
       <Ocean sun={sun} onPick={onPick} />
-      {dots && <Land dots={dots} sun={sun} />}
+      {mask && <Land mask={mask} sun={sun} />}
       <Atmosphere sun={sun} />
       <Orbit points={orbitPts} />
       <Moon pos={moonPos} sun={sun} />
       <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
       <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
       <Pin normal={pinN} reducedMotion={reducedMotion} />
+      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
       <LabelTracker
         items={[
           { el: labels.pin, pos: pinN, surface: true },
@@ -519,7 +590,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       />
       <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} />
       <ViewOffset />
-      {dots !== undefined && <Ready onReady={onReady} />}
+      {mask !== undefined && <Ready onReady={onReady} />}
     </>
   )
 }

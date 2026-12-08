@@ -123,6 +123,87 @@ export const dotsFrag = /* glsl */ `
   }
 `
 
+/**
+ * 절차적 육지 도트 — 구 표면에서 픽셀마다 '가장 가까운 등면적 격자 도트'를 찾아 육지 마스크로 거른다.
+ * 간격 s = 0.8° / 2^level. level은 카메라 높이로 정해지고, 두 단계를 겹쳐 그리며 연속 전환.
+ * 격자: 행 수 = 180/s, 행마다 cos(lat)에 비례한 개수, 홀수 행 반 칸 엇갈림 (등면적).
+ * 마스크: R = 육지, G = 바다까지 거리(0.1°칸 ×20) → 해안일수록 작은 도트.
+ */
+export const landVert = /* glsl */ `
+  varying vec3 vN;
+  varying vec3 vWorld;
+  void main() {
+    vN = normalize(position);
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vWorld = w.xyz;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }
+`
+
+export const landFrag = /* glsl */ `
+  uniform sampler2D uMask;
+  uniform vec3 uSun;
+  uniform vec3 uMoon;
+  uniform vec3 uCool;
+  uniform vec3 uDusk;
+  uniform float uLevel;   // 0(0.8°) … 3(0.1°), 소수 = 다음 단계로 전환 중
+  varying vec3 vN;
+  varying vec3 vWorld;
+
+  const float PI = 3.141592653589793;
+  const float DEG = 0.017453292519943295;
+
+  // 한 단계 격자에서 이 픽셀이 속한 도트의 알파 (aa: 픽셀 크기(°))
+  float dotsAt(float lat, float lon, float s, float aa) {
+    float rows = floor(180.0 / s + 0.5);
+    float rowH = 180.0 / rows;
+    float i = clamp(floor((lat + 90.0) / rowH), 0.0, rows - 1.0);
+    float rowLat = -90.0 + (i + 0.5) * rowH;
+    float n = max(1.0, floor(360.0 * cos(rowLat * DEG) / s + 0.5));
+    float off = mod(i, 2.0) * 0.5;
+    float colW = 360.0 / n;
+    float j = floor((lon + 180.0) / colW - off);
+    float dotLon = -180.0 + (j + 0.5 + off) * colW;
+    float dl = lon - dotLon;
+    dl -= 360.0 * floor(dl / 360.0 + 0.5);
+    float d = length(vec2(lat - rowLat, dl * cos(lat * DEG)));
+    // 도트 중심에서 마스크 샘플 → 도트 단위로 통째로 육지/바다
+    vec2 uv = vec2(fract((dotLon + 180.0) / 360.0), (90.0 - rowLat) / 180.0);
+    vec2 m = texture2D(uMask, uv).rg;
+    float land = step(0.5, m.r);
+    float inland = clamp(m.g * 255.0 / 20.0 / 9.0, 0.0, 1.0); // 0 해안 … 1 0.9° 이상 내륙
+    float r = s * (0.13 + 0.09 * inland);
+    r = max(r, aa * 0.7); // 너무 작아져 사라지지 않게
+    return land * (1.0 - smoothstep(r - aa * 0.75, r + aa * 0.75, d));
+  }
+
+  void main() {
+    vec3 n = normalize(vN);
+    float lat = asin(clamp(n.y, -1.0, 1.0)) / DEG;
+    float lon = atan(n.x, n.z) / DEG;
+    // 픽셀 크기(°): 위도는 극 말고는 연속 → 화면 미분에 안전
+    float aa = max(fwidth(lat), 1e-4);
+
+    float l0 = floor(uLevel);
+    float t = smoothstep(0.2, 0.8, uLevel - l0);
+    float s0 = 0.8 / exp2(l0);
+    float a = dotsAt(lat, lon, s0, aa) * (1.0 - t);
+    if (t > 0.0) a = max(a, dotsAt(lat, lon, s0 * 0.5, aa) * t);
+    if (a <= 0.004) discard;
+
+    float sd = dot(n, uSun);
+    float day = smoothstep(-0.10, 0.14, sd);
+    float band = exp(-pow((sd + 0.05) / 0.05, 2.0));
+    vec3 col = mix(uCool * 0.42, uMoon * 0.80, day);
+    col = mix(col, uDusk, band * 0.38);
+    float facing = dot(n, normalize(cameraPosition - vWorld));
+    a *= smoothstep(0.0, 0.28, facing);
+    a *= mix(0.6, 1.0, day);
+    gl_FragColor = vec4(col, a);
+    #include <colorspace_fragment>
+  }
+`
+
 export const atmosphereVert = /* glsl */ `
   varying vec3 vN;
   varying vec3 vNView;

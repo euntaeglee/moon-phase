@@ -13,9 +13,10 @@
 - 시간대: tz-lookup (CC0) — 위경도 → IANA 시간대, 오프라인
 - 음력: kor-lunar (MIT) — 한국천문연구원(KASI) 공개 데이터 기반
 
-- 지구본 육지: Natural Earth 50m land (public domain) — npm `world-atlas` (ISC)로 받아 `scripts/build-land-dots.mjs`로 도트화 → `public/assets/globe/land-dots.bin`
+- 지구본 육지: Natural Earth 50m land (public domain) — npm `world-atlas` (ISC)로 받아 `scripts/build-land-mask.mjs`로 0.1° 마스크 텍스처화 → `public/assets/globe/land-mask.png`
 - 장소 검색: Photon (komoot) / 역지오코딩: Nominatim — 데이터 © OpenStreetMap contributors (ODbL). 화면에 출처 표기
 - 지도 타일: OpenFreeMap (`tiles.openfreemap.org`, 키 없음) — OpenMapTiles 스키마, 데이터 © OpenStreetMap contributors (ODbL). 지도 화면에 출처 표기
+- 지구본 지명 라벨: 프로젝트에서 직접 정리한 대양·국가·도시 이름과 대표 좌표 (`src/data/places.ts`)
 
 ## Favicon
 - `public/favicon.svg`, `favicon.ico`, `apple-touch-icon.png` — 프로젝트 자체 제작(초승달 도형, 디자인 토큰 색). 외부 출처 없음.

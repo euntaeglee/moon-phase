@@ -350,6 +350,17 @@ dl { margin: 0; }
   box-shadow: 0 0 18px var(--halo-soft);
 }
 
+/* 지명 라벨 — 데이터보다 한 단계 물러선 톤 (DESIGN: 달이 주인공) */
+.globe-place { position: absolute; top: 0; left: 0; white-space: nowrap; will-change: transform; transition: opacity 0.45s var(--ease); }
+.globe-place span { display: block; transform: translate(-50%, -50%); text-shadow: 0 0 8px var(--ink-0), 0 0 2px var(--ink-0); }
+.globe-place-ocean span { font: italic 400 14px/1 var(--font-display); letter-spacing: 0.08em; color: var(--cool); opacity: 0.6; }
+/* 한글 세리프는 사전 글자만 서브셋 → 지명은 본문 폰트 */
+:lang(ko) .globe-place-ocean span { font: 300 12px/1 var(--font-body); font-style: normal; letter-spacing: 0.5em; }
+.globe-place-country span { font: 500 9.5px/1 var(--font-body); letter-spacing: 0.24em; text-transform: uppercase; color: var(--moon); opacity: 0.62; }
+:lang(ko) .globe-place-country span { font-size: 10.5px; letter-spacing: 0.32em; }
+.globe-place-city span { transform: translate(7px, -50%); font: 400 11px/1 var(--font-body); color: var(--moon); opacity: 0.82; }
+.globe-place-city::before { content: ''; position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: var(--moon); opacity: 0.85; }
+
 /* 위치 고르기 카드 */
 .picker {
   position: absolute; left: 28px; bottom: calc(28px + var(--safe-b));

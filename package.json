@@ -10,7 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit",
     "fonts": "python3 scripts/subset-serif-kr.py",
-    "globe:dots": "node scripts/build-land-dots.mjs"
+    "globe:mask": "node scripts/build-land-mask.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.1",

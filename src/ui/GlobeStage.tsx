@@ -9,6 +9,7 @@ import { fmtInt } from '../i18n/format'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { angularDistance, getGlobeSky } from '../astro/globe'
 import LocationPicker, { choosePlace } from './LocationPicker'
+import { PLACES } from '../data/places'
 
 export const loadGlobeScene = () => import('../scenes/Globe/GlobeScene')
 const GlobeScene = lazy(loadGlobeScene)
@@ -59,6 +60,8 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
   const pinRef = useRef<HTMLDivElement>(null)
   const moonRef = useRef<HTMLDivElement>(null)
   const labels = useMemo(() => ({ pin: pinRef, moon: moonRef }), [])
+  const placeEls = useRef<(HTMLElement | null)[]>([])
+  const places = useMemo(() => ({ els: placeEls, key: lang }), [lang])
   const [flight, setFlight] = useState<GlobeFlight | null>(null)
   const [diving, setDiving] = useState(false)
   const flightId = useRef(0)
@@ -116,6 +119,7 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
               flight={flight}
               onFlightDone={onEnter}
               onDive={onDive}
+              places={places}
             />
           </Suspense>
         </SceneBoundary>
@@ -125,6 +129,11 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
 
       {webgl && (
         <div className="globe-labels" aria-hidden>
+          {PLACES.map((p, i) => (
+            <div key={i} ref={(el) => void (placeEls.current[i] = el)} className={`globe-place globe-place-${p.kind}`} style={{ opacity: 0 }}>
+              <span>{lang === 'ko' ? p.ko : p.en}</span>
+            </div>
+          ))}
           <div ref={pinRef} className="globe-label globe-label-pin" style={{ opacity: 0 }}>
             <span>{label}</span>
           </div>
