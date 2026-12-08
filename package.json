@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit",
-    "fonts": "python3 scripts/subset-serif-kr.py"
+    "fonts": "python3 scripts/subset-serif-kr.py",
+    "globe:dots": "node scripts/build-land-dots.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.1",
@@ -28,14 +29,20 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/d3-geo": "^3.1.1",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.187.0",
+    "@types/topojson-client": "^3.1.5",
     "@types/tz-lookup": "^6.1.2",
     "@vitejs/plugin-react": "^5.0.0",
+    "d3-geo": "^3.1.2",
+    "topojson-client": "^3.1.0",
     "typescript": "^5.9.0",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "world-atlas": "^2.0.2"
   },
   "engines": {
     "node": ">=20.19"

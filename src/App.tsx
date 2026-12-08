@@ -1,23 +1,30 @@
 /**
- * M1: 정보 패널 + 임시 히어로 무대. 3D 씬(Globe → Map → Descent → Ground)은 M2~M4에서 stage 영역을 교체한다.
+ * 단계: intro → globe(M2) → [map · descent: M3] → ground(현재는 2D 히어로, 3D는 M4)
+ * 정보 패널은 모든 단계에서 오른쪽에 유지.
  */
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useT } from './i18n'
 import { useApp } from './store/app'
 import { parseUrlState } from './store/url'
 import { useClock } from './ui/hooks'
+import GlobeStage, { loadGlobeScene } from './ui/GlobeStage'
 import InfoPanel from './ui/InfoPanel'
+import Intro from './ui/Intro'
 import { Hero, HorizonStrip, TopBar } from './ui/Stage'
 import './ui/ui.css'
 
-function useUrlState() {
-  useEffect(() => {
+/** URL에 위치가 있으면 인트로 뒤 바로 하늘(ground)로, 없으면 지구본으로 */
+function useUrlState(): 'globe' | 'ground' {
+  const [after] = useState<'globe' | 'ground'>(() => {
     const u = parseUrlState(window.location.search)
     const s = useApp.getState()
-    if (u.lat !== undefined && u.lon !== undefined) s.setPlace(u.lat, u.lon, u.name ?? null)
+    const hasPlace = u.lat !== undefined && u.lon !== undefined
+    if (hasPlace) s.setPlace(u.lat!, u.lon!, u.name ?? null)
     if (u.t !== undefined) s.setFixedTime(u.t)
     if (u.lang) s.setLang(u.lang)
-  }, [])
+    return hasPlace ? 'ground' : 'globe'
+  })
+  return after
 }
 
 function useDocumentLang() {
@@ -30,16 +37,42 @@ function useDocumentLang() {
 }
 
 export default function App() {
-  useUrlState()
+  const after = useUrlState()
   useClock()
   useDocumentLang()
+  const stage = useApp((s) => s.stage)
+  const setStage = useApp((s) => s.setStage)
+  const [globeReady, setGlobeReady] = useState(false)
+  const [sceneLoaded, setSceneLoaded] = useState(false)
+
+  // 인트로 동안 지구본 코드를 미리 받아 둔다 (실패해도 GlobeStage가 폴백)
+  useEffect(() => {
+    loadGlobeScene().then(
+      () => setSceneLoaded(true),
+      () => setSceneLoaded(true),
+    )
+  }, [])
+
+  const showGlobe = stage === 'globe' || (stage === 'intro' && after === 'globe' && sceneLoaded)
+  // 한 번 띄운 지구본은 숨겨 두고 유지 (카메라 상태 보존, 3D 라벨 언마운트 오류 방지). 숨김 중엔 렌더 정지
+  const [globeMounted, setGlobeMounted] = useState(false)
+  if (showGlobe && !globeMounted) setGlobeMounted(true)
+  const introReady = after === 'ground' ? sceneLoaded : globeReady
+  const finishIntro = useCallback(() => setStage(after), [setStage, after])
+  const onGlobeReady = useCallback(() => setGlobeReady(true), [])
 
   return (
-    <div className="app">
+    <div className={`app app-${stage === 'intro' ? after : stage}`}>
       <TopBar />
-      <Hero />
-      <HorizonStrip />
+      {globeMounted && <GlobeStage active={showGlobe} onEnter={() => setStage('ground')} onReady={onGlobeReady} />}
+      {!showGlobe && (
+        <>
+          <Hero key={stage} />
+          <HorizonStrip />
+        </>
+      )}
       <InfoPanel />
+      {stage === 'intro' && <Intro ready={introReady} onDone={finishIntro} />}
     </div>
   )
 }

@@ -5,7 +5,7 @@
 import { compassIndex } from '../astro/events'
 import { DICTS, useT } from '../i18n'
 import { fmtClock, fmtFixed, fmtLongDate, fmtSignedDeg, fmtTzName } from '../i18n/format'
-import { useApp } from '../store/app'
+import { placeDisplayName, useApp, type Stage } from '../store/app'
 import { useMoonNow } from './hooks'
 import MoonGlyph from './MoonGlyph'
 
@@ -28,11 +28,12 @@ export function TopBar() {
         <span>MOON</span>
       </div>
       <div className="place">
-        <span className="place-name">{place.name ?? t.location.default}</span>
+        <span className="place-name">{placeDisplayName(place, t.location.default) ?? t.location.unnamed}</span>
         <span className="coords">
           {lat} {lon}
         </span>
       </div>
+      <StageNav />
       <div className="topbar-right">
         <div className="clock">
           {live && <span className="live-dot" aria-label={t.time.live} />}
@@ -119,5 +120,36 @@ export function HorizonStrip() {
         </span>
       </div>
     </div>
+  )
+}
+
+/** 단계 표시(브레드크럼) — 지구 · 지도 · 하늘. 지도/하강은 M3 */
+export function StageNav() {
+  const t = useT()
+  const stage = useApp((s) => s.stage)
+  const setStage = useApp((s) => s.setStage)
+  const items: { key: string; label: string; stage: Stage | null }[] = [
+    { key: 'globe', label: t.stages.globe, stage: 'globe' },
+    { key: 'map', label: t.stages.map, stage: null },
+    { key: 'sky', label: t.stages.sky, stage: 'ground' },
+  ]
+  const current = stage === 'ground' || stage === 'descent' ? 'sky' : stage === 'map' ? 'map' : 'globe'
+  return (
+    <nav className="stage-nav" aria-label={t.stages.nav}>
+      {items.map((it, i) => (
+        <span key={it.key} className="stage-nav-item">
+          {i > 0 && <i className="stage-nav-sep" aria-hidden />}
+          <button
+            aria-current={current === it.key ? 'step' : undefined}
+            disabled={!it.stage}
+            title={it.stage ? undefined : t.stages.mapSoon}
+            onClick={() => it.stage && setStage(it.stage)}
+          >
+            <i className="stage-nav-dot" aria-hidden />
+            {it.label}
+          </button>
+        </span>
+      ))}
+    </nav>
   )
 }

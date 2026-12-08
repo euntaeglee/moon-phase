@@ -28,6 +28,8 @@ export interface AppState {
   panelOpen: boolean
 
   setPlace: (lat: number, lon: number, name?: string | null) => void
+  /** 역지오코딩 결과 — 그 사이 위치가 바뀌었으면 무시 */
+  setPlaceName: (lat: number, lon: number, name: string) => void
   setFixedTime: (t: number | null) => void
   tick: () => void
   setLang: (l: Lang) => void
@@ -50,10 +52,14 @@ export const useApp = create<AppState>((set, get) => ({
   fixedTime: null,
   now: Date.now(),
   lang: detectLang(),
-  stage: 'ground',
+  stage: 'intro',
   panelOpen: typeof window === 'undefined' || window.innerWidth > 860,
 
   setPlace: (lat, lon, name = null) => set({ place: { lat, lon, name, tz: timezoneOf(lat, lon) } }),
+  setPlaceName: (lat, lon, name) => {
+    const p = get().place
+    if (p.lat === lat && p.lon === lon) set({ place: { ...p, name } })
+  },
   setFixedTime: (t) => set({ fixedTime: t, now: t ?? Date.now() }),
   tick: () => {
     if (get().fixedTime === null) set({ now: Date.now() })
@@ -62,3 +68,14 @@ export const useApp = create<AppState>((set, get) => ({
   setStage: (stage) => set({ stage }),
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
 }))
+
+/** 표시 이름: 이름이 있으면 이름, 없으면 기본 위치(서울)일 때만 기본 이름, 그 외엔 null (UI가 '선택한 위치'로) */
+export function placeDisplayName(p: Place, defaultName: string): string | null {
+  if (p.name) return p.name
+  if (p.lat === SEOUL.lat && p.lon === SEOUL.lon) return defaultName
+  return null
+}
+
+export function fmtLatLon(lat: number, lon: number): string {
+  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`
+}

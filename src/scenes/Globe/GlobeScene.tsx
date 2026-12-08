@@ -1,0 +1,458 @@
+/**
+ * GLOBE — 우주에서 본 지구 (PLAN §2.3, DESIGN §6).
+ * - 지구본은 고정, 태양·달 벡터를 지구 고정 좌표로 넣어 낮/밤 경계·달 위치가 실제와 일치
+ * - 육지 도트 매트릭스(해안 근접도 = 도트 크기), 30° 격자, 대기 림
+ * - 달: 실제 방향, 거리는 축소(궤도 반지름 ORBIT_R), 위상은 태양 방향 조명으로 자연히 맞음
+ * - 위치 핀, 달·태양 직하점 마커
+ * - 조작: 드래그 회전(관성), 휠/핀치 줌, 클릭 = 위치 선택
+ */
+import { OrbitControls } from '@react-three/drei'
+import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
+import * as THREE from 'three'
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonOrbitEcef, globeToThree, threeToLatLon } from '../../astro/globe'
+import type { Vec3 } from '../../astro/moon'
+import {
+  atmosphereFrag,
+  atmosphereVert,
+  dotsFrag,
+  dotsVert,
+  glowFrag,
+  glowVert,
+  moonFrag,
+  moonVert,
+  oceanFrag,
+  oceanVert,
+  starsFrag,
+  starsVert,
+} from '../../shaders/globe'
+import { TOKENS } from '../../styles/tokens'
+import { type LandDots, loadLandDots } from './landDots'
+
+/** 축소 표시한 달 궤도 반지름 (지구 반지름 = 1). 실제는 ≈ 60 */
+export const ORBIT_R = 2.05
+const MEAN_MOON_R = 384_400 / EARTH_RADIUS_KM
+const MOON_R = 0.07
+const SHELL = 1.06
+const CAM_DIST = 6.6
+const C = (hex: string) => new THREE.Color(hex)
+
+export interface GlobeSceneProps {
+  /** 표시 시각 (epoch ms) */
+  time: number
+  place: { lat: number; lon: number }
+  /** 캔버스 밖 DOM 라벨 — 씬이 매 프레임 화면 위치만 갱신 (drei Html 대신: React 19에서 라벨 루트가 비는 문제) */
+  labels: { pin: RefObject<HTMLElement | null>; moon: RefObject<HTMLElement | null> }
+  /** 지구본 클릭으로 위치 선택 */
+  onPick: (lat: number, lon: number) => void
+  onReady?: () => void
+  reducedMotion?: boolean
+  /** false면 렌더 루프 정지 (다른 단계로 넘어가 숨겨졌을 때) */
+  active?: boolean
+}
+
+const v3 = (v: Vec3, s = 1) => new THREE.Vector3(v[0] * s, v[1] * s, v[2] * s)
+
+function useSky(time: number) {
+  // 초 단위로 충분 (store.now 가 1초 틱)
+  const sec = Math.floor(time / 1000)
+  const sky = useMemo(() => getGlobeSky(new Date(sec * 1000)), [sec])
+  // 궤도는 10분마다
+  const tenMin = Math.floor(time / 600_000)
+  const orbit = useMemo(() => moonOrbitEcef(new Date(tenMin * 600_000), 128), [tenMin])
+  return { sky, orbit }
+}
+
+/* ───────── 바다 + 격자 ───────── */
+function Ocean({ sun, onPick }: { sun: THREE.Vector3; onPick: (lat: number, lon: number) => void }) {
+  const uniforms = useMemo(
+    () => ({
+      uSun: { value: new THREE.Vector3() },
+      uInk0: { value: C(TOKENS.ink0) },
+      uInk1: { value: C(TOKENS.ink1) },
+      uInk2: { value: C(TOKENS.ink2) },
+      uDusk: { value: C(TOKENS.dusk) },
+      uCool: { value: C(TOKENS.cool) },
+      uGrid: { value: 1 },
+    }),
+    [],
+  )
+  uniforms.uSun.value.copy(sun)
+  const { gl } = useThree()
+
+  const onClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.delta > 4) return // 드래그였으면 무시
+    e.stopPropagation()
+    const p = e.point.clone().normalize()
+    const ll = threeToLatLon([p.x, p.y, p.z])
+    onPick(ll.lat, ll.lon)
+  }
+
+  return (
+    <mesh
+      onClick={onClick}
+      onPointerOver={() => (gl.domElement.style.cursor = 'crosshair')}
+      onPointerOut={() => (gl.domElement.style.cursor = '')}
+    >
+      <sphereGeometry args={[1, 128, 96]} />
+      <shaderMaterial vertexShader={oceanVert} fragmentShader={oceanFrag} uniforms={uniforms} extensions={{ derivatives: true } as never} />
+    </mesh>
+  )
+}
+
+/* ───────── 육지 도트 ───────── */
+function Land({ dots, sun }: { dots: LandDots; sun: THREE.Vector3 }) {
+  const { gl } = useThree()
+  const geom = useMemo(() => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(dots.positions, 3))
+    g.setAttribute('aInland', new THREE.BufferAttribute(dots.inland, 1))
+    return g
+  }, [dots])
+  const uniforms = useMemo(
+    () => ({
+      uSun: { value: new THREE.Vector3() },
+      uSize: { value: 15 },
+      uPixelRatio: { value: 1 },
+      uMoon: { value: C(TOKENS.moon) },
+      uCool: { value: C(TOKENS.cool) },
+      uDusk: { value: C(TOKENS.dusk) },
+    }),
+    [],
+  )
+  uniforms.uSun.value.copy(sun)
+  uniforms.uPixelRatio.value = gl.getPixelRatio()
+  useEffect(() => () => geom.dispose(), [geom])
+  return (
+    <points geometry={geom} raycast={() => null}>
+      <shaderMaterial vertexShader={dotsVert} fragmentShader={dotsFrag} uniforms={uniforms} transparent depthWrite={false} />
+    </points>
+  )
+}
+
+/* ───────── 대기 림 ───────── */
+function Atmosphere({ sun }: { sun: THREE.Vector3 }) {
+  const uniforms = useMemo(
+    () => ({ uSun: { value: new THREE.Vector3() }, uCool: { value: C(TOKENS.cool) }, uDusk: { value: C(TOKENS.dusk) }, uShell: { value: SHELL } }),
+    [],
+  )
+  uniforms.uSun.value.copy(sun)
+  return (
+    <mesh scale={SHELL} raycast={() => null}>
+      <sphereGeometry args={[1, 96, 64]} />
+      <shaderMaterial
+        vertexShader={atmosphereVert}
+        fragmentShader={atmosphereFrag}
+        uniforms={uniforms}
+        side={THREE.BackSide}
+        transparent
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+      />
+    </mesh>
+  )
+}
+
+/* ───────── 별 (배경, 무작위·고정 시드) ───────── */
+function Stars() {
+  const { gl } = useThree()
+  const geom = useMemo(() => {
+    let s = 7
+    const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646
+    const N = 2400
+    const pos = new Float32Array(N * 3)
+    const size = new Float32Array(N)
+    const tint = new Float32Array(N)
+    for (let i = 0; i < N; i++) {
+      const u = rnd() * 2 - 1
+      const t = rnd() * Math.PI * 2
+      const r = Math.sqrt(1 - u * u)
+      pos.set([r * Math.cos(t) * 60, u * 60, r * Math.sin(t) * 60], i * 3)
+      size[i] = 0.8 + Math.pow(rnd(), 6) * 2.6
+      tint[i] = rnd() * 0.7
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
+    g.setAttribute('aTint', new THREE.BufferAttribute(tint, 1))
+    return g
+  }, [])
+  const uniforms = useMemo(
+    () => ({ uPixelRatio: { value: gl.getPixelRatio() }, uMoon: { value: C(TOKENS.moon) }, uCool: { value: C(TOKENS.cool) } }),
+    [gl],
+  )
+  return (
+    <points geometry={geom} raycast={() => null}>
+      <shaderMaterial vertexShader={starsVert} fragmentShader={starsFrag} uniforms={uniforms} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+    </points>
+  )
+}
+
+/* ───────── 빌보드 글로우 ───────── */
+function Glow({ position, size, color, intensity, falloff = 2.2 }: { position: THREE.Vector3; size: number; color: string; intensity: number; falloff?: number }) {
+  const ref = useRef<THREE.Mesh>(null)
+  const uniforms = useMemo(() => ({ uColor: { value: C(color) }, uIntensity: { value: intensity }, uFalloff: { value: falloff } }), [color, intensity, falloff])
+  useFrame(({ camera }) => ref.current?.quaternion.copy(camera.quaternion))
+  return (
+    <mesh ref={ref} position={position} raycast={() => null} renderOrder={2}>
+      <planeGeometry args={[size, size]} />
+      <shaderMaterial vertexShader={glowVert} fragmentShader={glowFrag} uniforms={uniforms} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+    </mesh>
+  )
+}
+
+/* ───────── 달 + 궤도 ───────── */
+function Moon({ pos, sun }: { pos: THREE.Vector3; sun: THREE.Vector3 }) {
+  const uniforms = useMemo(() => ({ uSun: { value: new THREE.Vector3() }, uMoon: { value: C(TOKENS.moon) }, uInk1: { value: C(TOKENS.ink1) } }), [])
+  uniforms.uSun.value.copy(sun)
+  return (
+    <group position={pos}>
+      <mesh raycast={() => null}>
+        <sphereGeometry args={[MOON_R, 48, 32]} />
+        <shaderMaterial vertexShader={moonVert} fragmentShader={moonFrag} uniforms={uniforms} />
+      </mesh>
+      <Glow position={new THREE.Vector3()} size={MOON_R * 9} color={TOKENS.halo} intensity={0.35} falloff={3} />
+    </group>
+  )
+}
+
+function Orbit({ points }: { points: THREE.Vector3[] }) {
+  const line = useMemo(() => {
+    const g = new THREE.BufferGeometry().setFromPoints(points)
+    const m = new THREE.LineDashedMaterial({ color: C(TOKENS.halo), dashSize: 0.045, gapSize: 0.06, transparent: true, opacity: 0.32, depthWrite: false })
+    const l = new THREE.Line(g, m)
+    l.computeLineDistances()
+    return l
+  }, [points])
+  useEffect(() => () => {
+    line.geometry.dispose()
+    ;(line.material as THREE.Material).dispose()
+  }, [line])
+  return <primitive object={line} raycast={() => null} />
+}
+
+/* ───────── 표면 마커 (핀, 직하점) ───────── */
+function SurfaceMarker({ normal, children }: { normal: THREE.Vector3; children: React.ReactNode }) {
+  const q = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal), [normal])
+  return (
+    <group position={normal.clone().multiplyScalar(1.002)} quaternion={q}>
+      {children}
+    </group>
+  )
+}
+
+function Pin({ normal, reducedMotion }: { normal: THREE.Vector3; reducedMotion?: boolean }) {
+  const ring = useRef<THREE.Mesh>(null)
+  useFrame(({ clock }) => {
+    if (ring.current && !reducedMotion) {
+      const t = (clock.elapsedTime % 2.4) / 2.4
+      ring.current.scale.setScalar(1 + t * 2.2)
+      ;(ring.current.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - t)
+    }
+  })
+  return (
+    <SurfaceMarker normal={normal}>
+      <mesh raycast={() => null}>
+        <circleGeometry args={[0.012, 24]} />
+        <meshBasicMaterial color={C(TOKENS.halo)} toneMapped={false} />
+      </mesh>
+      <mesh ref={ring} raycast={() => null}>
+        <ringGeometry args={[0.018, 0.021, 48]} />
+        <meshBasicMaterial color={C(TOKENS.halo)} transparent opacity={0.6} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <Glow position={new THREE.Vector3(0, 0, 0.004)} size={0.12} color={TOKENS.halo} intensity={0.5} falloff={2.6} />
+    </SurfaceMarker>
+  )
+}
+
+/** 월드 좌표 → 캔버스 픽셀. 지구 뒤에 가려지면 숨김 */
+function LabelTracker({ items }: { items: { el: RefObject<HTMLElement | null>; pos: THREE.Vector3; surface?: boolean }[] }) {
+  const { camera, size } = useThree()
+  const v = useMemo(() => new THREE.Vector3(), [])
+  const ray = useMemo(() => new THREE.Ray(), [])
+  const sphere = useMemo(() => new THREE.Sphere(new THREE.Vector3(), 1), [])
+  const hit = useMemo(() => new THREE.Vector3(), [])
+  useFrame(() => {
+    for (const it of items) {
+      const el = it.el.current
+      if (!el) continue
+      v.copy(it.pos).project(camera)
+      let vis = v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 ? 1 : 0
+      if (it.surface) {
+        // 표면 점: 카메라 쪽을 향할수록 보임
+        const facing = camera.position.clone().normalize().dot(it.pos.clone().normalize())
+        vis *= THREE.MathUtils.smoothstep(facing, 0.12, 0.35)
+      } else {
+        // 공간의 점: 카메라→점 사이를 지구가 가리는지
+        ray.origin.copy(camera.position)
+        ray.direction.copy(it.pos).sub(camera.position)
+        const dist = ray.direction.length()
+        ray.direction.normalize()
+        if (ray.intersectSphere(sphere, hit) && hit.distanceTo(camera.position) < dist) vis = 0
+      }
+      el.style.transform = `translate3d(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px, 0)`
+      el.style.opacity = String(vis)
+    }
+  })
+  return null
+}
+
+function SubpointMarker({ normal, color, dashed }: { normal: THREE.Vector3; color: string; dashed?: boolean }) {
+  return (
+    <SurfaceMarker normal={normal}>
+      <mesh raycast={() => null}>
+        <ringGeometry args={[0.026, 0.03, dashed ? 12 : 48, 1, 0, Math.PI * 2]} />
+        <meshBasicMaterial color={C(color)} transparent opacity={dashed ? 0.65 : 0.5} depthWrite={false} wireframe={dashed} toneMapped={false} />
+      </mesh>
+      <mesh raycast={() => null}>
+        <circleGeometry args={[0.006, 16]} />
+        <meshBasicMaterial color={C(color)} transparent opacity={0.8} toneMapped={false} />
+      </mesh>
+    </SurfaceMarker>
+  )
+}
+
+/* ───────── 카메라: 위치가 바뀌면 그 위로 부드럽게 이동 ───────── */
+function CameraRig({ target, reducedMotion }: { target: THREE.Vector3; reducedMotion?: boolean }) {
+  const controls = useRef<OrbitControlsImpl>(null)
+  const { camera, size } = useThree()
+  // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
+  const startDist = CAM_DIST * Math.max(1, 0.9 / (size.width / size.height))
+  const anim = useRef<{ from: THREE.Vector3; to: THREE.Vector3; t: number } | null>(null)
+  const first = useRef(true)
+
+  useEffect(() => {
+    // 살짝 남쪽에서 비스듬히 → 북반구가 위로 보이며 입체감
+    const dir = target.clone().normalize()
+    const tilted = dir.clone().add(new THREE.Vector3(0, -0.18, 0)).normalize()
+    if (first.current) {
+      first.current = false
+      camera.position.copy(tilted.multiplyScalar(startDist))
+      controls.current?.update()
+      return
+    }
+    const dist = camera.position.length()
+    const to = tilted.multiplyScalar(dist)
+    if (reducedMotion) {
+      camera.position.copy(to)
+      controls.current?.update()
+      return
+    }
+    anim.current = { from: camera.position.clone(), to, t: 0 }
+  }, [target, camera, reducedMotion]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useFrame((_, dt) => {
+    const c = controls.current
+    if (!c) return
+    // 가까울수록 회전을 느리게
+    const d = camera.position.length()
+    c.rotateSpeed = THREE.MathUtils.clamp((d - 1) * 0.16, 0.08, 0.6)
+    const a = anim.current
+    if (!a) return
+    a.t = Math.min(1, a.t + dt / 1.6)
+    const e = a.t < 0.5 ? 4 * a.t ** 3 : 1 - (-2 * a.t + 2) ** 3 / 2
+    const len = THREE.MathUtils.lerp(a.from.length(), a.to.length(), e)
+    const dir = a.from.clone().normalize()
+    const q = new THREE.Quaternion().setFromUnitVectors(dir, a.to.clone().normalize())
+    dir.applyQuaternion(new THREE.Quaternion().slerp(q, e))
+    camera.position.copy(dir.multiplyScalar(len))
+    c.update()
+    if (a.t >= 1) anim.current = null
+  })
+
+  return (
+    <OrbitControls
+      ref={controls}
+      enablePan={false}
+      enableDamping
+      dampingFactor={0.06}
+      zoomSpeed={0.6}
+      minDistance={1.45}
+      maxDistance={16}
+      onStart={() => (anim.current = null)}
+    />
+  )
+}
+
+/** 데스크톱에선 왼쪽 위치 카드에 가리지 않게 지구본을 화면 오른쪽으로 살짝 */
+function ViewOffset() {
+  const { camera, size } = useThree()
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera
+    const shift = size.width > 860 ? size.width * 0.07 : 0
+    if (shift) cam.setViewOffset(size.width, size.height, -shift, 0, size.width, size.height)
+    else cam.clearViewOffset()
+    cam.updateProjectionMatrix()
+  }, [camera, size])
+  return null
+}
+
+function Ready({ onReady }: { onReady?: () => void }) {
+  const done = useRef(false)
+  useFrame(() => {
+    if (!done.current) {
+      done.current = true
+      onReady?.()
+    }
+  })
+  return null
+}
+
+function World({ time, place, labels, onPick, onReady, reducedMotion }: GlobeSceneProps) {
+  const { sky, orbit } = useSky(time)
+  const [dots, setDots] = useState<LandDots | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    loadLandDots().then((d) => live && setDots(d))
+    return () => {
+      live = false
+    }
+  }, [])
+
+  const k = ORBIT_R / MEAN_MOON_R
+  const sun = useMemo(() => v3(globeToThree(sky.sun)), [sky])
+  const moonPos = useMemo(() => v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k), [sky, k])
+  const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
+  const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
+  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
+  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
+
+  return (
+    <>
+      <Stars />
+      <Ocean sun={sun} onPick={onPick} />
+      {dots && <Land dots={dots} sun={sun} />}
+      <Atmosphere sun={sun} />
+      <Orbit points={orbitPts} />
+      <Moon pos={moonPos} sun={sun} />
+      <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
+      <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
+      <Pin normal={pinN} reducedMotion={reducedMotion} />
+      <LabelTracker
+        items={[
+          { el: labels.pin, pos: pinN, surface: true },
+          { el: labels.moon, pos: moonPos },
+        ]}
+      />
+      <CameraRig target={pinN} reducedMotion={reducedMotion} />
+      <ViewOffset />
+      {dots !== undefined && <Ready onReady={onReady} />}
+    </>
+  )
+}
+
+export default function GlobeScene(props: GlobeSceneProps) {
+  return (
+    <Canvas
+      frameloop={props.active === false ? 'never' : 'always'}
+      className="globe-canvas"
+      dpr={[1, 2]}
+      camera={{ fov: 30, near: 0.05, far: 200, position: [0, 0, CAM_DIST] }}
+      gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+      onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
+    >
+      <World {...props} />
+    </Canvas>
+  )
+}
