@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import {
+  getDayEvents,
+  getMoonState,
+  horizonToVec,
+  phaseFromElongation,
+  upcomingQuarters,
+} from './moon'
+
+const SEOUL = { lat: 37.5665, lon: 126.978 }
+
+describe('phase classification', () => {
+  it('maps elongation to phase keys', () => {
+    expect(phaseFromElongation(2)).toBe('new')
+    expect(phaseFromElongation(358)).toBe('new')
+    expect(phaseFromElongation(45)).toBe('waxingCrescent')
+    expect(phaseFromElongation(90)).toBe('firstQuarter')
+    expect(phaseFromElongation(135)).toBe('waxingGibbous')
+    expect(phaseFromElongation(180)).toBe('full')
+    expect(phaseFromElongation(225)).toBe('waningGibbous')
+    expect(phaseFromElongation(270)).toBe('lastQuarter')
+    expect(phaseFromElongation(315)).toBe('waningCrescent')
+  })
+})
+
+describe('horizonToVec', () => {
+  it('north on horizon is -z, east is +x, zenith is +y', () => {
+    const n = horizonToVec({ azimuth: 0, altitude: 0 })
+    expect(n[2]).toBeCloseTo(-1)
+    const e = horizonToVec({ azimuth: 90, altitude: 0 })
+    expect(e[0]).toBeCloseTo(1)
+    const z = horizonToVec({ azimuth: 123, altitude: 90 })
+    expect(z[1]).toBeCloseTo(1)
+  })
+})
+
+describe('moon state consistency', () => {
+  it('full moon is ~100% lit and new moon ~0%', () => {
+    const qs = upcomingQuarters(new Date('2026-12-08T00:00:00Z'), 8)
+    for (const q of qs) {
+      const s = getMoonState(q.date, SEOUL)
+      if (q.phase === 'full') expect(s.illumination).toBeGreaterThan(0.98)
+      if (q.phase === 'new') expect(s.illumination).toBeLessThan(0.02)
+      if (q.phase === 'firstQuarter' || q.phase === 'lastQuarter')
+        expect(Math.abs(s.illumination - 0.5)).toBeLessThan(0.05)
+    }
+  })
+
+  it('distance and apparent size are in physical range', () => {
+    const s = getMoonState(new Date(), SEOUL)
+    expect(s.distanceKm).toBeGreaterThan(356000)
+    expect(s.distanceKm).toBeLessThan(407000)
+    expect(s.apparentDiameterDeg).toBeGreaterThan(0.48)
+    expect(s.apparentDiameterDeg).toBeLessThan(0.57)
+    expect(s.ageDays).toBeGreaterThanOrEqual(0)
+    expect(s.ageDays).toBeLessThan(29.6)
+  })
+
+  it('day events fall inside the requested day', () => {
+    const dayStart = new Date('2026-12-07T15:00:00Z') // 2026-12-08 00:00 KST
+    const ev = getDayEvents(dayStart, SEOUL)
+    for (const d of Object.values(ev)) {
+      if (!d) continue
+      const dt = d.getTime() - dayStart.getTime()
+      expect(dt).toBeGreaterThanOrEqual(0)
+      expect(dt).toBeLessThan(86400e3)
+    }
+    expect(ev.sunrise).not.toBeNull()
+    expect(ev.sunset).not.toBeNull()
+  })
+})

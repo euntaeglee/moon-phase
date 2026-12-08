@@ -1,0 +1,35 @@
+/* 디자인 토큰 — docs/DESIGN.md 와 동기화 */
+:root {
+  --ink-0: #04060b;      /* 가장 깊은 밤 */
+  --ink-1: #0a1120;      /* 패널 바탕 */
+  --ink-2: #13203a;      /* 지도 바탕 / 보조면 */
+  --line: rgba(196, 210, 230, 0.14); /* 헤어라인 */
+  --line-strong: rgba(196, 210, 230, 0.32);
+  --moon: #ece8dc;       /* 달빛 아이보리 — 주 텍스트 */
+  --moon-dim: rgba(236, 232, 220, 0.56);
+  --halo: #f4e6b8;       /* 달 관련 강조 (방향 화살표, 현재값) */
+  --dusk: #e7a77b;       /* 박명·일출몰 */
+  --cool: #7fa6c9;       /* 지도 선, 보조 데이터 */
+
+  --font-display: 'Instrument Serif', 'Noto Serif KR', serif;
+  --font-body: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--ink-0);
+  color: var(--moon);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.scaffold { max-width: 640px; margin: 10vh auto; padding: 24px; }
+.scaffold .eyebrow { font: 500 11px/1 var(--font-mono); letter-spacing: .2em; color: var(--moon-dim); text-transform: uppercase; }
+.scaffold h1 { font: 400 64px/1 var(--font-display); margin: 16px 0 32px; }
+.scaffold dl { display: grid; grid-template-columns: 9em 1fr; gap: 10px 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.scaffold dt { color: var(--moon-dim); font-size: 13px; }
+.scaffold dd { margin: 0; font: 14px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
