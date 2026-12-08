@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 색은 src/styles/global.css 토큰과 동일: --ink-0 #04060b, --ink-2 #13203a, --moon #ece8dc, --halo #f4e6b8 -->
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#13203a"/>
+      <stop offset="1" stop-color="#04060b"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0.55" stop-color="#f4e6b8" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#f4e6b8" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="crescent">
+      <rect width="64" height="64" fill="#000"/>
+      <circle cx="32" cy="32" r="17" fill="#fff"/>
+      <circle cx="41" cy="27" r="15.5" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#sky)"/>
+  <circle cx="32" cy="32" r="26" fill="url(#glow)"/>
+  <circle cx="32" cy="32" r="17" fill="#ece8dc" fill-opacity="0.035" stroke="#ece8dc" stroke-opacity="0.14" stroke-width="0.8"/>
+  <rect width="64" height="64" fill="#ece8dc" mask="url(#crescent)"/>
+</svg>
