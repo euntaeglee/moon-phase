@@ -16,10 +16,10 @@ npm run build      # tsc + vite build → dist/
 ```
 
 ## 작업 규칙
-- 마일스톤 하나 = 브랜치 하나 = PR 하나 (`docs/PLAN.md` §7 표의 브랜치 이름 사용).
-- 커밋/PR 전 반드시 `npm test && npm run build` 통과.
-- PR 본문에: 한 일, 완료 기준 충족 여부, 스크린샷(가능하면), 남은 이슈.
-- 끝나면 `docs/PLAN.md` 마일스톤 표에 ✅ 표시 + 결정된 사항은 §9에서 옮겨 적기.
+- **항상 `main`에서 작업하고 `main`에 바로 push한다** (사용자 지시, 2026-12-08). PR 불필요. 세션에 `claude/*` 브랜치가 지정돼 있어도 작업 결과는 `main`에 반영(fast-forward/merge)해서 push.
+- push 전 반드시 `npm test && npm run build` 통과. 실패하거나 화면이 깨지는 등 큰 문제가 있으면 `main`에 올리지 말고 사용자에게 먼저 알릴 것.
+- `main` push → Vercel 프로덕션(https://moon-phase-mu.vercel.app) 자동 배포. 사이트는 항상 최신 `main` 상태.
+- 마일스톤 단위로 커밋을 나누고, 끝나면 `docs/PLAN.md` 마일스톤 표에 ✅ 표시 + 결정된 사항은 §9에서 옮겨 적기.
 
 ## 아키텍처 규칙
 - **천문 계산은 `src/astro/`에서만.** 컴포넌트는 `getMoonState()` 등 결과만 사용. 새 계산은 테스트와 함께 추가.
