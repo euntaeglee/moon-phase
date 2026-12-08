@@ -7,6 +7,7 @@
  *      건물이 안쪽부터 솟아오르고, 안개·별·FOV가 함께 바뀐다. 약 3.6초, 스킵 가능.
  */
 import { MapControls } from '@react-three/drei'
+import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -890,10 +891,14 @@ function World(props: MapSceneProps) {
   }, [eye, origin])
   const ridgeColors = useMemo<RidgeColors>(() => ({ near: new THREE.Color(), far: new THREE.Color(), line: C(TOKENS.cool) }), [])
 
+  // 시야 비우기 방향은 하강을 시작할 때의 시선으로 고정 — 타임 스크러버로 달이 움직여도 건물이 들썩이지 않게
+  const clearDir = useRef(sky.lookDir)
+  if (mode === 'map' || mode === 'hidden') clearDir.current = sky.lookDir
   {
-    const h = Math.hypot(sky.lookDir[0], sky.lookDir[2]) || 1
-    shared.uLookH.value.set(sky.lookDir[0] / h, sky.lookDir[2] / h)
-    const alt = Math.atan2(sky.lookDir[1], h)
+    const L = clearDir.current
+    const h = Math.hypot(L[0], L[2]) || 1
+    shared.uLookH.value.set(L[0] / h, L[2] / h)
+    const alt = Math.atan2(L[1], h)
     shared.uSightTan.value = Math.tan(Math.max(alt - SIGHT_MARGIN, 0))
   }
   shared.uMoonDir.value.set(...sky.moonDir)
@@ -916,7 +921,7 @@ function World(props: MapSceneProps) {
     return d.lengthSq() > 1e-9 ? d.normalize() : new THREE.Vector3(0, 0, -1)
   }, [sky.below, sky.lookDir, moonDir])
   const insetRef = useRef<Inset>({ top: 64, right: 56, bottom: 120, left: 56 })
-  insetRef.current = size.width < 700 ? { top: 56, right: 30, bottom: 150, left: 30 } : { top: 64, right: 60, bottom: 130, left: 60 }
+  insetRef.current = size.width < 700 ? { top: 64, right: 30, bottom: 190, left: 30 } : { top: 76, right: 60, bottom: 175, left: 60 }
 
   const moonAz = useMemo(() => ((Math.atan2(sky.lookDir[0], -sky.lookDir[2]) * 180) / Math.PI + 360) % 360, [sky.lookDir])
   const sunAz = useMemo(() => ((Math.atan2(sky.sunDir[0], -sky.sunDir[2]) * 180) / Math.PI + 360) % 360, [sky.sunDir])
@@ -1022,6 +1027,12 @@ export default function MapScene(props: MapSceneProps) {
       gl={{ antialias: true, powerPreference: 'high-performance' }}
     >
       <World {...props} />
+      {/* 블룸(달 헤일로·밝은 별) — 하늘을 올려다볼 때만 (지도에선 비용 아낌) */}
+      {(props.mode === 'ground' || props.mode === 'descent') && (
+        <EffectComposer multisampling={0} enableNormalPass={false}>
+          <Bloom mipmapBlur luminanceThreshold={0.62} luminanceSmoothing={0.2} intensity={0.55} radius={0.7} />
+        </EffectComposer>
+      )}
     </Canvas>
   )
 }

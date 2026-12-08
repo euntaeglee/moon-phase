@@ -244,3 +244,31 @@ export function brightLimbAngle(moonDir: Vec3, sunDir: Vec3): number {
   const deg = (Math.atan2(dot(s, right), dot(s, up)) * 180) / Math.PI
   return (deg + 360) % 360
 }
+
+export interface DayPhase {
+  date: Date
+  illumination: number
+  waxing: boolean
+}
+
+/** start부터 하루 간격 n개의 위상 (위치 무관, 타임 스크러버 썸네일 띠) */
+export function dailyPhases(start: Date, n: number): DayPhase[] {
+  const out: DayPhase[] = []
+  for (let i = 0; i < n; i++) {
+    const date = new Date(start.getTime() + i * 86400e3)
+    const elong = A.MoonPhase(date)
+    out.push({ date, illumination: A.Illumination(A.Body.Moon, date).phase_fraction, waxing: elong < 180 })
+  }
+  return out
+}
+
+/** [start, end] 안의 주요 위상(삭·상현·망·하현) */
+export function quartersBetween(start: Date, end: Date): QuarterEvent[] {
+  const out: QuarterEvent[] = []
+  let mq = A.SearchMoonQuarter(start)
+  while (mq.time.date.getTime() <= end.getTime()) {
+    out.push({ phase: QUARTER_KEYS[mq.quarter], date: mq.time.date })
+    mq = A.NextMoonQuarter(mq)
+  }
+  return out
+}

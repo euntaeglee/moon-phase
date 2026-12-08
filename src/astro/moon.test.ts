@@ -110,3 +110,20 @@ describe('moonLookTarget', () => {
   })
 })
 
+
+describe('dailyPhases / quartersBetween (타임 스크러버)', () => {
+  it('30일 띠에 위상 4종이 모두, 날짜순으로', async () => {
+    const { dailyPhases, quartersBetween } = await import('./moon')
+    const start = new Date('2026-12-09T00:00:00Z')
+    const end = new Date(start.getTime() + 30 * 86400e3)
+    const q = quartersBetween(start, end)
+    expect(new Set(q.map((x) => x.phase)).size).toBe(4)
+    for (let i = 1; i < q.length; i++) expect(q[i].date.getTime()).toBeGreaterThan(q[i - 1].date.getTime())
+    const full = q.find((x) => x.phase === 'full')!
+    expect(full.date.toISOString().slice(0, 10)).toBe('2026-12-24')
+    const d = dailyPhases(start, 31)
+    expect(d).toHaveLength(31)
+    const idx = Math.round((full.date.getTime() - start.getTime()) / 86400e3)
+    expect(d[idx].illumination).toBeGreaterThan(0.97)
+  })
+})

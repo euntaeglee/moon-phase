@@ -16,6 +16,7 @@ import { RING_LABELS } from '../scenes/Map/ground'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
+import TimeScrubber from './TimeScrubber'
 
 export const loadMapScene = () => import('../scenes/Map/MapScene')
 const MapScene = lazy(loadMapScene)
@@ -69,7 +70,9 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   }, [place.lat, place.lon, origin])
 
   // 하늘 상태 — 지도는 분 단위, 땅 위(망원 줌)에선 10초 단위
-  const bucketMs = mode === 'ground' ? 10000 : 60000
+  // 타임 스크러버로 옮기는 중이면 매 갱신마다 (부드럽게)
+  const scrubbing = useApp((s) => s.fixedTime !== null)
+  const bucketMs = scrubbing ? 1 : mode === 'ground' ? 10000 : 60000
   const bucket = Math.floor(now / bucketMs) * bucketMs
   const { sky, look, moon, moonAz, sunAz } = useMemo(() => {
     const d = new Date(bucket)
@@ -272,6 +275,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
       {mode === 'ground' && (
         <div className="ground-hud">
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
+          <TimeScrubber />
           <div className="ground-controls">
             <div className="seg" role="group" aria-label={t.ground.sizeLabel} title={t.ground.emphasisNote}>
               <button aria-pressed={emphasis} onClick={() => setEmphasis(true)}>

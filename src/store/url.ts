@@ -1,6 +1,6 @@
 /**
  * 공유 URL `?lat=..&lon=..&t=..&lang=..` 읽기 (PLAN §1 "이 하늘 공유").
- * 읽기만 한다 — URL 생성은 사용자가 공유를 누를 때만 (M5).
+ * URL 생성(buildShareUrl)은 사용자가 '공유'를 누를 때만 — 위치를 자동으로 주소창에 남기지 않는다.
  */
 import type { Lang } from './app'
 
@@ -31,4 +31,17 @@ export function parseUrlState(search: string): UrlState {
   const lang = q.get('lang')
   if (lang === 'ko' || lang === 'en') out.lang = lang
   return out
+}
+
+/** 공유 링크 — 좌표는 소수 4자리(약 10m)로 줄이고, 시각은 ISO(UTC) */
+export function buildShareUrl(base: string, s: { lat: number; lon: number; name?: string | null; t: number; lang: Lang }): string {
+  const u = new URL(base)
+  u.search = ''
+  u.hash = ''
+  u.searchParams.set('lat', s.lat.toFixed(4))
+  u.searchParams.set('lon', s.lon.toFixed(4))
+  if (s.name) u.searchParams.set('name', s.name.slice(0, 60))
+  u.searchParams.set('t', new Date(Math.round(s.t / 60000) * 60000).toISOString().replace(':00.000Z', 'Z'))
+  u.searchParams.set('lang', s.lang)
+  return u.toString()
 }
