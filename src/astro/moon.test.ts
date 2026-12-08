@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   getDayEvents,
+  brightLimbAngle,
   getMoonState,
   horizonToVec,
   phaseFromElongation,
@@ -67,5 +68,22 @@ describe('moon state consistency', () => {
     }
     expect(ev.sunrise).not.toBeNull()
     expect(ev.sunset).not.toBeNull()
+  })
+})
+
+describe('brightLimbAngle', () => {
+  it('evening waxing crescent in Seoul is lit toward lower-right (toward the set sun)', () => {
+    // 2026-12-12 18:00 KST: 초승달, 해는 막 짐
+    const s = getMoonState(new Date('2026-12-12T09:00:00Z'), SEOUL)
+    expect(s.waxing).toBe(true)
+    const a = brightLimbAngle(s.direction, s.sunDirection)
+    expect(a).toBeGreaterThan(90)
+    expect(a).toBeLessThan(180)
+  })
+  it('flips to the left in the southern hemisphere', () => {
+    const SYD = { lat: -33.8688, lon: 151.2093 }
+    const s = getMoonState(new Date('2026-12-12T08:30:00Z'), SYD)
+    const a = brightLimbAngle(s.direction, s.sunDirection)
+    expect(a).toBeGreaterThan(180)
   })
 })

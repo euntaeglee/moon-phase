@@ -11,9 +11,22 @@
   --dusk: #e7a77b;       /* 박명·일출몰 */
   --cool: #7fa6c9;       /* 지도 선, 보조 데이터 */
 
-  --font-display: 'Instrument Serif', 'Noto Serif KR', serif;
+  --font-display: 'Instrument Serif', 'Noto Serif KR Subset', serif;
+  --font-display-ko: 'Noto Serif KR Subset', 'Instrument Serif', serif;
   --font-body: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* 하늘 키 컬러 (DESIGN §2) — 밤 */
+  --sky-night-top: #04060b;
+  --sky-night-horizon: #0d1526;
+  --halo-soft: rgba(244, 230, 184, 0.14);
+  --dusk-soft: rgba(231, 167, 123, 0.32);
+  --cool-soft: rgba(127, 166, 201, 0.2);
+  --ink-1-glass: rgba(10, 17, 32, 0.7);
+
+  --ease: cubic-bezier(.22, .61, .36, 1);
+  --panel-w: 360px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
 
   color-scheme: dark;
 }
@@ -27,9 +40,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.scaffold { max-width: 640px; margin: 10vh auto; padding: 24px; }
-.scaffold .eyebrow { font: 500 11px/1 var(--font-mono); letter-spacing: .2em; color: var(--moon-dim); text-transform: uppercase; }
-.scaffold h1 { font: 400 64px/1 var(--font-display); margin: 16px 0 32px; }
-.scaffold dl { display: grid; grid-template-columns: 9em 1fr; gap: 10px 16px; border-top: 1px solid var(--line); padding-top: 16px; }
-.scaffold dt { color: var(--moon-dim); font-size: 13px; }
-.scaffold dd { margin: 0; font: 14px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
+
+button { font: inherit; color: inherit; }
+::selection { background: var(--halo-soft); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}

@@ -1,35 +1,45 @@
 /**
- * M0 스캐폴드 — 계산 코어가 동작하는지 확인하는 임시 화면.
- * M1부터 docs/PLAN.md 순서대로 Globe → Map → Descent → FirstPerson 씬으로 교체한다.
+ * M1: 정보 패널 + 임시 히어로 무대. 3D 씬(Globe → Map → Descent → Ground)은 M2~M4에서 stage 영역을 교체한다.
  */
-import { useMemo } from 'react'
-import { getDayEvents, getMoonState, upcomingQuarters } from './astro/moon'
+import { useEffect } from 'react'
+import { useT } from './i18n'
+import { useApp } from './store/app'
+import { parseUrlState } from './store/url'
+import { useClock } from './ui/hooks'
+import InfoPanel from './ui/InfoPanel'
+import { Hero, HorizonStrip, TopBar } from './ui/Stage'
+import './ui/ui.css'
 
-const SEOUL = { lat: 37.5665, lon: 126.978 }
+function useUrlState() {
+  useEffect(() => {
+    const u = parseUrlState(window.location.search)
+    const s = useApp.getState()
+    if (u.lat !== undefined && u.lon !== undefined) s.setPlace(u.lat, u.lon, u.name ?? null)
+    if (u.t !== undefined) s.setFixedTime(u.t)
+    if (u.lang) s.setLang(u.lang)
+  }, [])
+}
 
-const fmt = (d: Date | null) =>
-  d ? d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
+function useDocumentLang() {
+  const lang = useApp((s) => s.lang)
+  const t = useT()
+  useEffect(() => {
+    document.documentElement.lang = lang
+    document.title = t.meta.title
+  }, [lang, t])
+}
 
 export default function App() {
-  const now = useMemo(() => new Date(), [])
-  const s = useMemo(() => getMoonState(now, SEOUL), [now])
-  const dayStart = new Date(now)
-  dayStart.setHours(0, 0, 0, 0)
-  const ev = getDayEvents(dayStart, SEOUL)
-  const qs = upcomingQuarters(now, 4)
+  useUrlState()
+  useClock()
+  useDocumentLang()
 
   return (
-    <main className="scaffold">
-      <p className="eyebrow">MOON · M0 scaffold · Seoul</p>
-      <h1>{s.phase}</h1>
-      <dl>
-        <dt>조명</dt><dd>{(s.illumination * 100).toFixed(1)}%</dd>
-        <dt>월령</dt><dd>{s.ageDays.toFixed(1)}일</dd>
-        <dt>방위 / 고도</dt><dd>{s.horizon.azimuth.toFixed(1)}° / {s.horizon.altitude.toFixed(1)}°</dd>
-        <dt>거리</dt><dd>{Math.round(s.distanceKm).toLocaleString()} km</dd>
-        <dt>월출 / 남중 / 월몰</dt><dd>{fmt(ev.moonrise)} / {fmt(ev.moonTransit)} / {fmt(ev.moonset)}</dd>
-        <dt>다음 위상</dt><dd>{qs.map((q) => `${q.phase} ${fmt(q.date)}`).join(' · ')}</dd>
-      </dl>
-    </main>
+    <div className="app">
+      <TopBar />
+      <Hero />
+      <HorizonStrip />
+      <InfoPanel />
+    </div>
   )
 }

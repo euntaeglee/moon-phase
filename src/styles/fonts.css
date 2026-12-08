@@ -1,0 +1,19 @@
+/*
+ * 웹폰트 (모두 SIL OFL 1.1 — public/assets/CREDITS.md)
+ * - 한글 디스플레이: Noto Serif KR — 사전 글자만 서브셋 (scripts/subset-serif-kr.py)
+ * - 본문: Pretendard Variable — unicode-range 동적 서브셋 (쓰는 글자 묶음만 다운로드)
+ * - 영문 디스플레이: Instrument Serif / 데이터: JetBrains Mono — latin 서브셋만
+ */
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+@import '@fontsource/instrument-serif/latin-400.css';
+@import '@fontsource/instrument-serif/latin-400-italic.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+
+@font-face {
+  font-family: 'Noto Serif KR Subset';
+  font-style: normal;
+  font-weight: 300 400;
+  font-display: swap;
+  src: url('/assets/fonts/noto-serif-kr-subset.woff2') format('woff2');
+}

@@ -148,23 +148,32 @@ export function getMoonState(date: Date, loc: Location): MoonState {
   }
 }
 
-/** 해당 로컬 날짜(관측지 시간대 기준 00:00~24:00)의 월출·월몰·남중·일출·일몰 */
-export function getDayEvents(dayStart: Date, loc: Location): DayEvents {
+/**
+ * 관측지 로컬 날짜 [dayStart, dayEnd) 안의 월출·월몰·남중·일출·일몰·시민박명.
+ * dayStart/dayEnd는 time.ts의 startOfZonedDay / startOfNextZonedDay로 만든다 (DST로 23·25시간인 날 대응).
+ */
+export function getDayEvents(dayStart: Date, loc: Location, dayEnd?: Date): DayEvents {
   const obs = observerOf(loc)
   const t0 = A.MakeTime(dayStart)
-  const inDay = (t: A.AstroTime | null) =>
-    t && t.date.getTime() - dayStart.getTime() < 86400e3 ? t.date : null
+  const end = (dayEnd ?? new Date(dayStart.getTime() + 86400e3)).getTime()
+  const span = (end - dayStart.getTime()) / 86400e3
+  const inDay = (t: A.AstroTime | null) => (t && t.date.getTime() < end ? t.date : null)
 
   const transit = A.SearchHourAngle(A.Body.Moon, obs, 0, t0)
   return {
-    moonrise: inDay(A.SearchRiseSet(A.Body.Moon, obs, +1, t0, 1)),
-    moonset: inDay(A.SearchRiseSet(A.Body.Moon, obs, -1, t0, 1)),
+    moonrise: inDay(A.SearchRiseSet(A.Body.Moon, obs, +1, t0, span)),
+    moonset: inDay(A.SearchRiseSet(A.Body.Moon, obs, -1, t0, span)),
     moonTransit: inDay(transit.time),
-    sunrise: inDay(A.SearchRiseSet(A.Body.Sun, obs, +1, t0, 1)),
-    sunset: inDay(A.SearchRiseSet(A.Body.Sun, obs, -1, t0, 1)),
-    civilDawn: inDay(A.SearchAltitude(A.Body.Sun, obs, +1, t0, 1, -6)),
-    civilDusk: inDay(A.SearchAltitude(A.Body.Sun, obs, -1, t0, 1, -6)),
+    sunrise: inDay(A.SearchRiseSet(A.Body.Sun, obs, +1, t0, span)),
+    sunset: inDay(A.SearchRiseSet(A.Body.Sun, obs, -1, t0, span)),
+    civilDawn: inDay(A.SearchAltitude(A.Body.Sun, obs, +1, t0, span, -6)),
+    civilDusk: inDay(A.SearchAltitude(A.Body.Sun, obs, -1, t0, span, -6)),
   }
+}
+
+/** 남중 시 달의 고도(°) — 정보 패널 보조값 */
+export function transitAltitude(transit: Date, loc: Location): number {
+  return bodyHorizon(A.Body.Moon, transit, observerOf(loc)).altitude
 }
 
 /** 다음 월출(또는 월몰)까지 — 달이 화면/지평선 아래일 때 안내용 */
@@ -184,12 +193,28 @@ export function upcomingQuarters(date: Date, count = 4): QuarterEvent[] {
   return out
 }
 
-export interface EclipseInfo {
-  kind: 'penumbral' | 'partial' | 'total'
-  peak: Date
-}
 
-export function nextLunarEclipse(date: Date): EclipseInfo {
-  const e = A.SearchLunarEclipse(date)
-  return { kind: e.kind as EclipseInfo['kind'], peak: e.peak.date }
+/**
+ * 관측자가 달을 바라볼 때 밝은 가장자리가 향하는 방향 (°).
+ * 0 = 위(천정 쪽), 90 = 오른쪽, 180 = 아래, 270 = 왼쪽 — 화면 기준 시계방향.
+ * 해 방향을 달 방향에 수직인 하늘 평면으로 투영해 구한다 → 위상 아이콘 회전에 사용.
+ * (북반구 초저녁 초승달은 ~오른쪽 아래, 남반구에선 왼쪽으로 뒤집힌다)
+ */
+export function brightLimbAngle(moonDir: Vec3, sunDir: Vec3): number {
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const sub = (a: Vec3, b: Vec3, k: number): Vec3 => [a[0] - b[0] * k, a[1] - b[1] * k, a[2] - b[2] * k]
+  const norm = (a: Vec3): Vec3 => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1
+    return [a[0] / l, a[1] / l, a[2] / l]
+  }
+  const f = norm(moonDir)
+  // 화면 위 = 천정을 시선에 수직으로 투영 (달이 천정 근처면 북쪽을 위로)
+  let up = sub([0, 1, 0], f, f[1])
+  if (Math.hypot(up[0], up[1], up[2]) < 1e-6) up = sub([0, 0, -1], f, -f[2])
+  up = norm(up)
+  // 오른쪽 = f × up
+  const right: Vec3 = [f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]]
+  const s = sub(sunDir, f, dot(sunDir, f))
+  const deg = (Math.atan2(dot(s, right), dot(s, up)) * 180) / Math.PI
+  return (deg + 360) % 360
 }
