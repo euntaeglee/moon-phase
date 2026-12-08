@@ -206,18 +206,27 @@ export const moonFrag = /* glsl */ `
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
 
+    // 크레이터 높이장 (망원일 때만) — 알베도(밝은 테두리·어두운 바닥)와 요철 둘 다에 씀
+    float h = 0.0;
+    if (uDetail > 0.01) h = craters(p, 22.0, 0.55) * 0.7 + craters(p, 48.0, 0.35) * 0.3;
+
     // 알베도
-    // 해안선을 불규칙하게: 위치를 fbm으로 비틀고, 가장자리 폭도 흔든다
-    vec3 wp = p + (vec3(fbm(p * 4.0 + 3.0), fbm(p * 4.0 + 17.0), fbm(p * 4.0 + 29.0)) - 0.5) * 0.16;
-    float m = maria(normalize(wp), 2.6 + (fbm(p * 9.0) - 0.5) * 2.0);
-    m *= 0.82 + 0.3 * fbm(p * 7.0 + 5.0); // 바다 안의 농담
+    // 해안선을 불규칙하게: 위치를 두 크기의 노이즈로 비틀고, 가장자리 폭도 흔든다 (둥근 얼룩 티가 안 나게)
+    vec3 wp = p + (vec3(fbm(p * 3.0 + 3.0), fbm(p * 3.0 + 17.0), fbm(p * 3.0 + 29.0)) - 0.5) * 0.2;
+    wp += (vec3(noise(p * 14.0 + 1.0), noise(p * 14.0 + 9.0), noise(p * 14.0 + 21.0)) - 0.5) * 0.04;
+    float m = maria(normalize(wp), 3.0 + (fbm(p * 9.0) - 0.5) * 2.4);
+    float mott = fbm(p * 11.0 + 5.0);
+    m *= 0.66 + 0.46 * mott; // 바다 안의 농담 (용암류마다 다른 현무암)
+    float hv = fbm(p * 5.0 + 11.0);
     float tex = fbm(p * 22.0) - 0.5;
-    vec3 high = uMoon * (0.9 + tex * 0.16 * (1.0 - m));
-    vec3 mare = uMare * (0.92 + tex * 0.16);
-    vec3 alb = mix(high, mare, smoothstep(0.0, 1.0, m));
-    // 고지대의 밝은 작은 크레이터 반점
-    float spots = smoothstep(0.78, 0.95, noise(p * 60.0)) * (1.0 - m);
-    alb += uMoon * spots * 0.12;
+    float fine = noise(p * 90.0) - 0.5;
+    vec3 high = uMoon * (0.82 + 0.16 * hv + tex * 0.2 + fine * 0.06);
+    vec3 mare = uMare * (0.9 + tex * 0.16 + (mott - 0.5) * 0.22);
+    vec3 alb = mix(high, mare, smoothstep(0.02, 1.0, m) * 0.92);
+    // 작은 신선한 크레이터 반점 (고지대에 많고 바다엔 드물게)
+    float spots = smoothstep(0.74, 0.95, noise(p * 60.0)) * 0.13 + smoothstep(0.8, 0.97, noise(p * 150.0 + 4.0)) * 0.1;
+    alb += uMoon * spots * (1.0 - 0.6 * m);
+    alb *= 1.0 + clamp(h, -0.6, 0.4) * 0.16 * uDetail;
     // 광조와 밝은 크레이터
     float ry = rays(p, sel(-43.3, -11.2), 38.0, 1.0) * 0.55 + rays(p, sel(9.6, -20.1), 16.0, 3.0) * 0.35 + rays(p, sel(8.1, -38.0), 9.0, 5.0) * 0.25;
     alb += uMoon * ry * 0.22;
@@ -232,7 +241,6 @@ export const moonFrag = /* glsl */ `
     lit *= smoothstep(-0.015, 0.04, mu0 + 0.02);
     // 크레이터 요철: 화면 공간 미분 범프 → 기하 조명에 곱하는 명암 (터미네이터 근처에서 가장 도드라짐)
     if (uDetail > 0.01) {
-      float h = craters(p, 22.0, 0.55) * 0.7 + craters(p, 48.0, 0.35) * 0.3;
       h *= mix(1.0, 0.4, m);
       vec3 dpx = dFdx(vNormal), dpy = dFdy(vNormal);
       float dhx = dFdx(h), dhy = dFdy(h);

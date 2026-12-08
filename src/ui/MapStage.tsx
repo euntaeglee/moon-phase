@@ -17,6 +17,7 @@ import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
 import TimeScrubber from './TimeScrubber'
+import { gyro, gyroSupported, onGyro, startGyro, stopGyro } from '../scenes/common/gyro'
 
 export const loadMapScene = () => import('../scenes/Map/MapScene')
 const MapScene = lazy(loadMapScene)
@@ -117,6 +118,21 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const [interacted, setInteracted] = useState(false)
   const onInteract = useCallback(() => setInteracted(true), [])
   const touchDevice = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
+  // 자이로 (모바일): 버튼으로만 켬 — iOS 권한은 사용자 제스처 안에서
+  const gyroOk = useMemo(gyroSupported, [])
+  const [gyroOn, setGyroOn] = useState(false)
+  const [gyroFail, setGyroFail] = useState(false)
+  useEffect(() => onGyro(setGyroOn), [])
+  useEffect(() => {
+    if (mode !== 'ground') stopGyro()
+  }, [mode])
+  useEffect(() => () => stopGyro(), [])
+  const toggleGyro = async () => {
+    if (gyro.on) return stopGyro()
+    const ok = await startGyro()
+    setGyroFail(!ok)
+    if (ok) setInteracted(true)
+  }
 
   const active = mode !== 'hidden'
   const name = placeDisplayName(place, t.location.default) ?? fmtLatLon(place.lat, place.lon)
@@ -285,6 +301,15 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
                 {t.ground.realSize}
               </button>
             </div>
+            {gyroOk && (
+              <button className={`gyro-btn${gyroOn ? ' is-on' : ''}`} aria-pressed={gyroOn} onClick={toggleGyro} title={gyroFail ? t.ground.gyroDenied : undefined}>
+                <svg viewBox="0 0 16 16" aria-hidden>
+                  <rect x="5" y="2" width="6" height="12" rx="1.4" />
+                  <path d="M2 6a6 6 0 0 0 0 4M14 6a6 6 0 0 1 0 4" />
+                </svg>
+                <span>{gyroFail ? t.ground.gyroDenied : t.ground.gyro}</span>
+              </button>
+            )}
             <p className="ground-fov">
               <span className="eyebrow">{t.ground.fov}</span>
               <span ref={fovRef} className="ground-fov-num" />

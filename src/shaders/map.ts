@@ -172,7 +172,8 @@ export const buildingVert = /* glsl */ `
     // 시야 비우기: 시선 방향 ±25° 안의 건물은 시선 아래로 낮춤, 발밑 건물은 평평하게
     float along = dot(d, uLookH);
     float side = abs(d.x * uLookH.y - d.y * uLookH.x);
-    float cone = smoothstep(0.0, 20.0, along) * (1.0 - smoothstep(0.5, 0.64, side / max(along, 1.0)));
+    // 중심만 보면 큰 건물(중심은 원뿔 밖, 몸체는 시선 위)이 달을 가린다 → 건물 반폭 여유(약 40m)를 둔다
+    float cone = smoothstep(-25.0, 5.0, along) * (1.0 - smoothstep(0.5, 0.64, max(side - 40.0, 0.0) / max(along + 40.0, 1.0)));
     // 가까운 건물(≲350m)은 아예 눕히고, 먼 스카이라인만 시선 아래로 낮춘다 (가까운 건물을 낮추면 낮은 벽처럼 보임)
     float sight = max(1.7 + along * uSightTan, 0.6);
     float target = mix(0.6, min(h, sight), smoothstep(300.0, 420.0, along));

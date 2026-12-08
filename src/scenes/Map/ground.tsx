@@ -161,7 +161,7 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
       glow.current.scale.setScalar(r * 9)
     }
     // 망원으로 당기면 빛무리가 화면을 덮지 않게
-    mats.glow.uniforms.uOpacity.value = glowBase * (0.25 + 0.75 * THREE.MathUtils.smoothstep(cam.fov, 6, 30))
+    mats.glow.uniforms.uOpacity.value = glowBase * (0.06 + 0.94 * THREE.MathUtils.smoothstep(cam.fov, 6, 34))
     // 화면에서의 반지름(px) → 크레이터 요철 켜기
     const px = (r / MOON_D / Math.tan((cam.fov / 2) * DEG)) * (size.height / 2)
     u.uDetail.value = THREE.MathUtils.smoothstep(px, 30, 140)

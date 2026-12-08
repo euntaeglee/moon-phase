@@ -20,6 +20,8 @@ export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
+  const remember = useApp((s) => s.remember)
+  const setRemember = useApp((s) => s.setRemember)
   const [q, setQ] = useState('')
   const [results, setResults] = useState<GeoResult[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -143,6 +145,14 @@ export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
           <path d="M3 8h10M9 4l4 4-4 4" />
         </svg>
       </button>
+      <label className="picker-remember">
+        <input type="checkbox" role="switch" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <i aria-hidden />
+        <span>
+          {t.globe.remember}
+          <small>{t.globe.rememberNote}</small>
+        </span>
+      </label>
       <p className="picker-privacy">
         {t.globe.privacy}
         <br />

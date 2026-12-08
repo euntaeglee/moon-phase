@@ -93,7 +93,7 @@ const ko = {
     unnamed: '선택한 위치',
     coords: '좌표',
   },
-  science: { open: '달의 과학' },
+  science: { why: '왜?', open: '달의 과학' },
   stages: { globe: '지구', map: '지도', sky: '하늘', nav: '보기 단계' },
   globe: {
     place: '위치',
@@ -114,7 +114,9 @@ const ko = {
     legendOrbit: '달 궤도 (거리 축소)',
     moonLabel: (km: string) => `달 · ${km} km`,
     attribution: '장소 검색 © OpenStreetMap contributors · Photon · Nominatim',
-    privacy: '위치는 이 기기에서만 쓰고 저장·전송하지 않아요',
+    privacy: '위치는 외부로 보내지 않아요. 기억하기를 켜면 이 기기에만 저장돼요',
+    remember: '이 기기에 위치 기억하기',
+    rememberNote: '다음에 열면 바로 이 하늘로',
     fallback: '이 기기에서는 3D 지구본을 표시할 수 없어요. 아래에서 위치를 고를 수 있어요.',
     nightSide: '밤',
     daySide: '낮',
@@ -152,6 +154,8 @@ const ko = {
     noRise: '이틀 안에 뜨지 않음',
     toMoon: '달 쪽으로 보기',
     toRise: '월출 방위로 보기',
+    gyro: '폰으로 보기',
+    gyroDenied: '동작 권한 없음',
     attribution: '지형 AWS Terrain Tiles · 별 Yale Bright Star Catalog · © OpenStreetMap contributors',
   },
   scrub: {

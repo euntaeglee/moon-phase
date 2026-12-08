@@ -20,10 +20,20 @@ function Row({ label, children, accent }: { label: ReactNode; children: ReactNod
   )
 }
 
-function Section({ title, children, index }: { title: string; children: ReactNode; index: number }) {
+/** sci = 관련 '달의 과학' 챕터 — 제목 줄 끝에 '왜?' 버튼 */
+function Section({ title, children, index, sci }: { title: string; children: ReactNode; index: number; sci?: string }) {
+  const t = useT()
+  const setScience = useApp((s) => s.setScience)
   return (
     <section className="panel-section" style={{ ['--i' as string]: index }}>
-      <h3>{title}</h3>
+      <h3>
+        {title}
+        {sci && (
+          <button className="sci-why" onClick={() => setScience(sci)} aria-haspopup="dialog" aria-label={`${title} — ${t.science.why}`}>
+            {t.science.why}
+          </button>
+        )}
+      </h3>
       {children}
     </section>
   )
@@ -77,7 +87,7 @@ export default function InfoPanel() {
 
       <div className="panel-body">
         {/* ── 지금 ── */}
-        <Section title={t.panel.now} index={0}>
+        <Section title={t.panel.now} index={0} sci="phases">
           <dl>
             <Row label={t.panel.illumination} accent>
               <span className="num-lg">{fmtFixed(m.illumination * 100, 1, lang)}</span>
@@ -107,7 +117,7 @@ export default function InfoPanel() {
         </Section>
 
         {/* ── 오늘 ── */}
-        <Section title={t.panel.today} index={1}>
+        <Section title={t.panel.today} index={1} sci="riseLater">
           <DayTimeline
             dayStart={a.dayStart}
             dayEnd={a.dayEnd}
@@ -147,7 +157,7 @@ export default function InfoPanel() {
         </Section>
 
         {/* ── 궤도 ── */}
-        <Section title={t.panel.orbit} index={2}>
+        <Section title={t.panel.orbit} index={2} sci="libration">
           <dl>
             <Row label={t.panel.distance}>
               {fmtInt(m.distanceKm, lang)}
@@ -206,7 +216,7 @@ export default function InfoPanel() {
         </Section>
 
         {/* ── 다음 월식 ── */}
-        <Section title={t.panel.eclipse} index={4}>
+        <Section title={t.panel.eclipse} index={4} sci="eclipses">
           <dl>
             <Row label={t.eclipse[ecl.kind]}>
               {fmtShortDate(ecl.peak, lang, tz)} {time(ecl.peak)}

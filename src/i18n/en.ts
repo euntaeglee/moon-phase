@@ -90,7 +90,7 @@ const en: Dict = {
     unnamed: 'Selected place',
     coords: 'Coordinates',
   },
-  science: { open: 'Moon science' },
+  science: { why: 'Why?', open: 'Moon science' },
   stages: { globe: 'Globe', map: 'Map', sky: 'Sky', nav: 'View' },
   globe: {
     place: 'Location',
@@ -111,7 +111,9 @@ const en: Dict = {
     legendOrbit: 'Moon orbit (distance not to scale)',
     moonLabel: (km) => `Moon · ${km} km`,
     attribution: 'Place search © OpenStreetMap contributors · Photon · Nominatim',
-    privacy: 'Your location stays on this device — never stored or sent',
+    privacy: 'Your location never leaves this device. ‘Remember’ saves it here only',
+    remember: 'Remember this place on this device',
+    rememberNote: 'Next time, open straight to this sky',
     fallback: 'This device cannot show the 3D globe. You can still choose a place below.',
     nightSide: 'Night',
     daySide: 'Day',
@@ -149,6 +151,8 @@ const en: Dict = {
     noRise: 'No moonrise within two days',
     toMoon: 'Look toward the Moon',
     toRise: 'Look toward moonrise',
+    gyro: 'Phone view',
+    gyroDenied: 'No motion access',
     attribution: 'Terrain: AWS Terrain Tiles · Stars: Yale Bright Star Catalog · © OpenStreetMap contributors',
   },
   scrub: {

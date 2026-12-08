@@ -7,6 +7,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { Stage } from './store/app'
 import { useT } from './i18n'
 import { useApp } from './store/app'
+import { loadRemembered } from './store/remember'
 import { parseUrlState } from './store/url'
 import { useClock } from './ui/hooks'
 import GlobeStage, { loadGlobeScene } from './ui/GlobeStage'
@@ -28,10 +29,13 @@ function useUrlState(): 'globe' | 'ground' {
     const u = parseUrlState(window.location.search)
     const s = useApp.getState()
     const hasPlace = u.lat !== undefined && u.lon !== undefined
+    // 공유 링크가 우선, 없으면 '기억하기'로 저장한 위치 (이 기기에만 있음)
+    const saved = hasPlace ? null : loadRemembered()
     if (hasPlace) s.setPlace(u.lat!, u.lon!, u.name ?? null)
+    else if (saved) s.setPlace(saved.lat, saved.lon, saved.name)
     if (u.t !== undefined) s.setFixedTime(u.t)
     if (u.lang) s.setLang(u.lang)
-    return hasPlace ? 'ground' : 'globe'
+    return hasPlace || saved ? 'ground' : 'globe'
   })
   return after
 }

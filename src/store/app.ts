@@ -4,6 +4,7 @@
  */
 import { create } from 'zustand'
 import { timezoneOf } from '../astro/time'
+import { forgetRemembered, loadRemembered, saveRemembered } from './remember'
 
 export type Lang = 'ko' | 'en'
 export type Stage = 'intro' | 'globe' | 'map' | 'descent' | 'ground'
@@ -28,6 +29,8 @@ export interface AppState {
   panelOpen: boolean
   /** 열려 있는 '달의 과학' 챕터 키 (닫힘 = null) */
   science: string | null
+  /** 사용자가 '이 기기에 위치 기억하기'를 켰는지 */
+  remember: boolean
 
   setPlace: (lat: number, lon: number, name?: string | null) => void
   /** 역지오코딩 결과 — 그 사이 위치가 바뀌었으면 무시 */
@@ -38,6 +41,7 @@ export interface AppState {
   setStage: (s: Stage) => void
   togglePanel: (open?: boolean) => void
   setScience: (key: string | null) => void
+  setRemember: (on: boolean) => void
 }
 
 export const SEOUL: Place = { lat: 37.5665, lon: 126.978, name: null, tz: 'Asia/Seoul' }
@@ -72,7 +76,23 @@ export const useApp = create<AppState>((set, get) => ({
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
   science: null,
   setScience: (science) => set({ science }),
+  remember: loadRemembered() !== null,
+  setRemember: (remember) => {
+    if (remember) saveRemembered(get().place)
+    else forgetRemembered()
+    set({ remember })
+  },
 }))
+
+// 기억하기가 켜져 있으면 위치가 바뀔 때마다 이 기기에만 저장
+useApp.subscribe((s, prev) => {
+  if (s.remember && s.place !== prev.place) saveRemembered(s.place)
+})
+
+// 기억하기가 켜져 있으면 위치가 바뀔 때마다 이 기기에만 저장
+useApp.subscribe((s, prev) => {
+  if (s.remember && s.place !== prev.place) saveRemembered(s.place)
+})
 
 /** 표시 이름: 이름이 있으면 이름, 없으면 기본 위치(서울)일 때만 기본 이름, 그 외엔 null (UI가 '선택한 위치'로) */
 export function placeDisplayName(p: Place, defaultName: string): string | null {

@@ -27,6 +27,8 @@ import {
   waterFrag,
 } from '../../shaders/map'
 import { TOKENS } from '../../styles/tokens'
+import { useAdaptiveDpr } from '../common/perf'
+import { gyro, stopGyro } from '../common/gyro'
 import type { Mat3 } from '../../astro/sky'
 import { type HorizonProfile, loadHorizon } from '../../data/terrain'
 import type { Inset } from '../common/indicator'
@@ -616,6 +618,8 @@ function Rig(props: RigProps) {
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
       L.anim = null
       L.vy = L.vp = 0
+      // 화면을 끌면 자이로는 끔 (손 조작 우선)
+      stopGyro()
       lastT = performance.now()
       if (pts.size === 2) {
         const [a, b] = [...pts.values()]
@@ -763,7 +767,14 @@ function Rig(props: RigProps) {
     else if (!groundInit.current) initGround()
     if (mode === 'ground') {
       const L = look1.current
-      if (L.anim) {
+      if (gyro.on && gyro.has) {
+        // 자이로: 기기 방향으로 부드럽게 (손떨림 완화)
+        const g = 1 - Math.exp(-dt * 10)
+        L.anim = null
+        L.vy = L.vp = 0
+        L.yaw += wrapPi(gyro.yaw - L.yaw) * g
+        L.pitch += (THREE.MathUtils.clamp(gyro.pitch, PITCH_MIN, PITCH_MAX) - L.pitch) * g
+      } else if (L.anim) {
         L.anim.t = Math.min(1, L.anim.t + dt / 1.1)
         const k = easeInOut(L.anim.t)
         L.yaw = THREE.MathUtils.lerp(L.anim.y0, L.anim.y1, k)
@@ -1018,14 +1029,16 @@ function World(props: MapSceneProps) {
 }
 
 export default function MapScene(props: MapSceneProps) {
+  const [dpr, monitor] = useAdaptiveDpr()
   return (
     <Canvas
       className="map-canvas"
       frameloop={props.mode === 'hidden' ? 'never' : 'always'}
-      dpr={[1, 2]}
+      dpr={dpr}
       camera={{ fov: 45, near: 1, far: 120000, position: [0, TOP_H, TOP_H * 0.32] }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
     >
+      {monitor}
       <World {...props} />
       {/* 블룸(달 헤일로·밝은 별) — 하늘을 올려다볼 때만 (지도에선 비용 아낌) */}
       {(props.mode === 'ground' || props.mode === 'descent') && (

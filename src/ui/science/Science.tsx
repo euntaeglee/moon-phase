@@ -45,6 +45,13 @@ export default function Science() {
   const close = () => setScience(null)
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') close()
+    // 포커스 가두기 (모달)
+    if (e.key === 'Tab' && root.current) {
+      const f = [...root.current.querySelectorAll<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute('disabled'))
+      const first = f[0], last = f[f.length - 1]
+      if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last.focus())
+      else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first.focus())
+    }
     const tag = (e.target as HTMLElement).tagName
     if (tag === 'INPUT') return
     if (e.key === 'ArrowRight' && e.altKey) go(idx + 1)

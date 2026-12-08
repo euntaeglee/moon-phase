@@ -28,6 +28,7 @@ import {
   starsVert,
 } from '../../shaders/globe'
 import { TOKENS } from '../../styles/tokens'
+import { useAdaptiveDpr } from '../common/perf'
 import { loadLandMask } from './landMask'
 import { dotLevel, labelTier } from './lod'
 import { PLACES } from '../../data/places'
@@ -596,15 +597,17 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
 }
 
 export default function GlobeScene(props: GlobeSceneProps) {
+  const [dpr, monitor] = useAdaptiveDpr()
   return (
     <Canvas
       frameloop={props.active === false ? 'never' : 'always'}
       className="globe-canvas"
-      dpr={[1, 2]}
+      dpr={dpr}
       camera={{ fov: 30, near: 0.05, far: 200, position: [0, 0, CAM_DIST] }}
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
     >
+      {monitor}
       <World {...props} />
     </Canvas>
   )

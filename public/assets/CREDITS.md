@@ -23,3 +23,7 @@
 
 ## Favicon
 - `public/favicon.svg`, `favicon.ico`, `apple-touch-icon.png` — 프로젝트 자체 제작(초승달 도형, 디자인 토큰 색). 외부 출처 없음.
+
+## 공유 이미지·앱 아이콘
+- `public/og.jpg` — 이 사이트 자체 렌더(서울, 2026-12-23 월출 직후) 캡처 + 타이틀. 지도 데이터 © OpenStreetMap contributors / OpenFreeMap, 지형 AWS Terrain Tiles
+- `public/icon-192.png`, `icon-512.png` — `favicon.svg`(직접 제작)를 래스터화

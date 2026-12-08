@@ -1,0 +1,13 @@
+{
+  "name": "MOON — 지금 내 하늘의 달",
+  "short_name": "MOON",
+  "description": "지금 내가 서 있는 곳에서 보이는 달의 모양과 위치",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#04060b",
+  "theme_color": "#04060b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

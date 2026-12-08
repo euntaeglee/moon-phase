@@ -750,3 +750,58 @@ dl { margin: 0; }
   .sci-open span { display: none; }
   .sci-open { padding: 6px; }
 }
+
+/* 위치 기억하기 (동의 스위치) */
+.picker-remember { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 12.5px; line-height: 1.35; position: relative; }
+.picker-remember input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.picker-remember i {
+  flex: none; position: relative; width: 28px; height: 16px; margin-top: 1px; border-radius: 999px;
+  border: 1px solid var(--line-strong); transition: background 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.picker-remember i::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--moon-dim); transition: transform 0.2s var(--ease), background 0.2s var(--ease);
+}
+.picker-remember input:checked + i { background: var(--halo-soft); border-color: var(--halo); }
+.picker-remember input:checked + i::after { transform: translateX(12px); background: var(--halo); }
+.picker-remember input:focus-visible + i { outline: 1px solid var(--halo); outline-offset: 2px; }
+.picker-remember span { display: grid; gap: 3px; }
+.picker-remember small { font-size: 11px; color: var(--moon-dim); }
+
+/* 자이로 버튼 (모바일 하늘) */
+.gyro-btn {
+  display: flex; align-items: center; gap: 7px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--ink-1-glass); cursor: pointer;
+  padding: 7px 12px 7px 9px; font: 500 12px/1 var(--font-body); color: var(--moon); white-space: nowrap;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: border-color 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.3s var(--ease);
+}
+.gyro-btn svg { width: 15px; height: 15px; }
+.gyro-btn rect, .gyro-btn path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+.gyro-btn.is-on { border-color: var(--halo); color: var(--halo); box-shadow: 0 0 18px var(--halo-soft); }
+.gyro-btn.is-on path { animation: pulse 1.8s ease-in-out infinite; }
+.gyro-btn:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+
+/* 상단 바 — 중간 폭(태블릿·작은 노트북)에서 줄바꿈 방지 */
+.place-name, .coords, .stage-nav button, .sci-open, .clock, .clock-date { white-space: nowrap; }
+@media (min-width: 861px) and (max-width: 1280px) {
+  .topbar { gap: 16px; padding: 18px 20px; }
+  .place { padding-left: 16px; gap: 8px; }
+  .topbar-right { gap: 14px; }
+  .coords, .clock-date { display: none; }
+}
+@media (min-width: 861px) and (max-width: 1060px) {
+  .sci-open span, .clock-tz { display: none; }
+  .sci-open { padding: 6px; }
+  .wordmark span { letter-spacing: 0.2em; }
+}
+
+/* 패널 → 달의 과학 연결 */
+.panel-section h3 .sci-why {
+  order: 2; border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer;
+  padding: 4px 8px; font: 500 10px/1 var(--font-body); letter-spacing: 0.02em; text-transform: none; color: var(--moon-dim);
+  transition: color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.panel-section h3::after { order: 1; }
+.panel-section h3 .sci-why:hover { color: var(--halo); border-color: var(--halo); }
+.panel-section h3 .sci-why:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
