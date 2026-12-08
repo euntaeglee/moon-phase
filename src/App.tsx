@@ -1,8 +1,10 @@
 /**
- * 단계: intro → globe(M2) → [map · descent: M3] → ground(현재는 2D 히어로, 3D는 M4)
+ * 단계: intro → globe → map → descent → ground(현재는 2D 히어로, 3D는 M4)
+ * 지구본·지도 캔버스는 한 번 띄우면 숨겨 두고 유지(렌더 정지) → 단계 사이를 크로스페이드.
  * 정보 패널은 모든 단계에서 오른쪽에 유지.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import type { Stage } from './store/app'
 import { useT } from './i18n'
 import { useApp } from './store/app'
 import { parseUrlState } from './store/url'
@@ -10,8 +12,13 @@ import { useClock } from './ui/hooks'
 import GlobeStage, { loadGlobeScene } from './ui/GlobeStage'
 import InfoPanel from './ui/InfoPanel'
 import Intro from './ui/Intro'
+import type { MapMode } from './scenes/Map/MapScene'
 import { Hero, HorizonStrip, TopBar } from './ui/Stage'
 import './ui/ui.css'
+
+const MapStage = lazy(() => import('./ui/MapStage'))
+/** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
+const LANDED_HOLD_MS = 900
 
 /** URL에 위치가 있으면 인트로 뒤 바로 하늘(ground)로, 없으면 지구본으로 */
 function useUrlState(): 'globe' | 'ground' {
@@ -61,13 +68,45 @@ export default function App() {
   const finishIntro = useCallback(() => setStage(after), [setStage, after])
   const onGlobeReady = useCallback(() => setGlobeReady(true), [])
 
+  // 단계 전환에 따라: 지도 진입 애니메이션 / 지구본 복귀 비행
+  const [enterId, setEnterId] = useState(0)
+  const [returnId, setReturnId] = useState(0)
+  const [prev, setPrev] = useState<Stage>(stage)
+  if (prev !== stage) {
+    setPrev(stage)
+    if (stage === 'map' && prev !== 'descent') setEnterId((n) => n + 1)
+    if (stage === 'globe' && prev !== 'intro') setReturnId((n) => n + 1)
+  }
+  const mapActive = stage === 'map' || stage === 'descent'
+  const [mapMounted, setMapMounted] = useState(false)
+  if (mapActive && !mapMounted) setMapMounted(true)
+  const mapMode: MapMode = stage === 'map' ? 'map' : stage === 'descent' ? 'descent' : 'hidden'
+
+  const landTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(landTimer.current), [])
+  const onLanded = useCallback(() => {
+    window.clearTimeout(landTimer.current)
+    landTimer.current = window.setTimeout(() => {
+      if (useApp.getState().stage === 'descent') setStage('ground')
+    }, LANDED_HOLD_MS)
+  }, [setStage])
+  const toMap = useCallback(() => setStage('map'), [setStage])
+  const toGlobe = useCallback(() => setStage('globe'), [setStage])
+  const toDescent = useCallback(() => setStage('descent'), [setStage])
+  const showGround = !showGlobe && !mapActive
+
   return (
     <div className={`app app-${stage === 'intro' ? after : stage}`}>
       <TopBar />
-      {globeMounted && <GlobeStage active={showGlobe} onEnter={() => setStage('ground')} onReady={onGlobeReady} />}
-      {!showGlobe && (
+      {globeMounted && <GlobeStage active={showGlobe} returnId={returnId} onEnter={toMap} onReady={onGlobeReady} />}
+      {mapMounted && (
+        <Suspense fallback={null}>
+          <MapStage mode={mapMode} enterId={enterId} onDescend={toDescent} onExit={toGlobe} onLanded={onLanded} />
+        </Suspense>
+      )}
+      {showGround && (
         <>
-          <Hero key={stage} />
+          <Hero />
           <HorizonStrip />
         </>
       )}

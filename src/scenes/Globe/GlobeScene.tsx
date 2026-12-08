@@ -50,7 +50,23 @@ export interface GlobeSceneProps {
   reducedMotion?: boolean
   /** false면 렌더 루프 정지 (다른 단계로 넘어가 숨겨졌을 때) */
   active?: boolean
+  /** 지도로 들어가는 비행(in) / 지도에서 돌아오는 비행(out). id가 바뀔 때마다 시작 */
+  flight?: GlobeFlight | null
+  /** in 비행이 끝남 → 지도로 넘김 */
+  onFlightDone?: () => void
+  /** 사용자가 충분히 확대함 → 화면 중심 지점으로 지도 진입 요청 */
+  onDive?: (lat: number, lon: number) => void
 }
+
+export interface GlobeFlight {
+  kind: 'in' | 'out'
+  id: number
+}
+
+/** 이보다 가까이 확대하면 지도로 (지구 반지름 = 1) */
+export const DIVE_DIST = 1.55
+const FLY_IN_DIST = 1.1
+const FLY_OUT_FROM = 1.3
 
 const v3 = (v: Vec3, s = 1) => new THREE.Vector3(v[0] * s, v[1] * s, v[2] * s)
 
@@ -313,35 +329,86 @@ function SubpointMarker({ normal, color, dashed }: { normal: THREE.Vector3; colo
   )
 }
 
-/* ───────── 카메라: 위치가 바뀌면 그 위로 부드럽게 이동 ───────── */
-function CameraRig({ target, reducedMotion }: { target: THREE.Vector3; reducedMotion?: boolean }) {
+/* ───────── 카메라: 위치가 바뀌면 그 위로 부드럽게 이동 · 지도 진입/복귀 비행 ───────── */
+interface RigProps {
+  target: THREE.Vector3
+  reducedMotion?: boolean
+  flight?: GlobeFlight | null
+  onFlightDone?: () => void
+  onDive?: (lat: number, lon: number) => void
+}
+
+interface Anim {
+  from: THREE.Vector3
+  to: THREE.Vector3
+  t: number
+  dur: number
+  ease: (t: number) => number
+  done?: () => void
+}
+
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+/** 처음엔 천천히 → 표면으로 빨려 들어가듯 가속 (지도 진입 애니메이션이 감속을 이어받음) */
+const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
+const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
+
+function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive }: RigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
   const { camera, size } = useThree()
   // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
   const startDist = CAM_DIST * Math.max(1, 0.9 / (size.width / size.height))
-  const anim = useRef<{ from: THREE.Vector3; to: THREE.Vector3; t: number } | null>(null)
+  const anim = useRef<Anim | null>(null)
   const first = useRef(true)
+  const diving = useRef(false)
+  const doneRef = useRef(onFlightDone)
+  doneRef.current = onFlightDone
+
+  // 살짝 남쪽에서 비스듬히 → 북반구가 위로 보이며 입체감
+  const tiltedDir = (v: THREE.Vector3, tilt = 0.18) => v.clone().normalize().add(new THREE.Vector3(0, -tilt, 0)).normalize()
 
   useEffect(() => {
-    // 살짝 남쪽에서 비스듬히 → 북반구가 위로 보이며 입체감
-    const dir = target.clone().normalize()
-    const tilted = dir.clone().add(new THREE.Vector3(0, -0.18, 0)).normalize()
     if (first.current) {
       first.current = false
-      camera.position.copy(tilted.multiplyScalar(startDist))
+      camera.position.copy(tiltedDir(target).multiplyScalar(startDist))
       controls.current?.update()
       return
     }
-    const dist = camera.position.length()
-    const to = tilted.multiplyScalar(dist)
+    const to = tiltedDir(target).multiplyScalar(camera.position.length())
     if (reducedMotion) {
       camera.position.copy(to)
       controls.current?.update()
       return
     }
-    anim.current = { from: camera.position.clone(), to, t: 0 }
+    anim.current = { from: camera.position.clone(), to, t: 0, dur: 1.6, ease: easeInOutCubic }
   }, [target, camera, reducedMotion]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 위치 변경 효과 다음에 선언 → 같은 커밋이면 비행이 이긴다
+  useEffect(() => {
+    if (!flight) return
+    if (flight.kind === 'in') {
+      diving.current = true
+      // 핀 바로 위로 (기울기 없이) 표면까지
+      const to = target.clone().normalize().multiplyScalar(FLY_IN_DIST)
+      const done = () => doneRef.current?.()
+      if (reducedMotion) {
+        camera.position.copy(to)
+        controls.current?.update()
+        done()
+        return
+      }
+      const far = camera.position.distanceTo(to)
+      anim.current = { from: camera.position.clone(), to, t: 0, dur: THREE.MathUtils.clamp(0.7 + far * 0.12, 0.9, 1.5), ease: easeInQuart, done }
+    } else {
+      diving.current = false
+      const from = target.clone().normalize().multiplyScalar(FLY_OUT_FROM)
+      const to = tiltedDir(target).multiplyScalar(startDist)
+      camera.position.copy(reducedMotion ? to : from)
+      controls.current?.update()
+      anim.current = reducedMotion ? null : { from, to, t: 0, dur: 1.8, ease: easeOutCubic }
+    }
+  }, [flight?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tmp = useMemo(() => new THREE.Vector3(), [])
   useFrame((_, dt) => {
     const c = controls.current
     if (!c) return
@@ -349,16 +416,28 @@ function CameraRig({ target, reducedMotion }: { target: THREE.Vector3; reducedMo
     const d = camera.position.length()
     c.rotateSpeed = THREE.MathUtils.clamp((d - 1) * 0.16, 0.08, 0.6)
     const a = anim.current
-    if (!a) return
-    a.t = Math.min(1, a.t + dt / 1.6)
-    const e = a.t < 0.5 ? 4 * a.t ** 3 : 1 - (-2 * a.t + 2) ** 3 / 2
+    if (!a) {
+      // 사용자가 표면 가까이 확대 → 화면 중심 지점으로 지도 진입
+      if (d < DIVE_DIST && !diving.current && onDive) {
+        diving.current = true
+        const ll = threeToLatLon(tmp.copy(camera.position).normalize().toArray() as Vec3)
+        onDive(ll.lat, ll.lon)
+      }
+      if (d > DIVE_DIST + 0.4) diving.current = false
+      return
+    }
+    a.t = Math.min(1, a.t + dt / a.dur)
+    const e = a.ease(a.t)
     const len = THREE.MathUtils.lerp(a.from.length(), a.to.length(), e)
     const dir = a.from.clone().normalize()
     const q = new THREE.Quaternion().setFromUnitVectors(dir, a.to.clone().normalize())
     dir.applyQuaternion(new THREE.Quaternion().slerp(q, e))
     camera.position.copy(dir.multiplyScalar(len))
     c.update()
-    if (a.t >= 1) anim.current = null
+    if (a.t >= 1) {
+      anim.current = null
+      a.done?.()
+    }
   })
 
   return (
@@ -368,9 +447,12 @@ function CameraRig({ target, reducedMotion }: { target: THREE.Vector3; reducedMo
       enableDamping
       dampingFactor={0.06}
       zoomSpeed={0.6}
-      minDistance={1.45}
+      minDistance={1.05}
       maxDistance={16}
-      onStart={() => (anim.current = null)}
+      onStart={() => {
+        // 지도 진입 비행 중엔 끊지 않음
+        if (anim.current && !anim.current.done) anim.current = null
+      }}
     />
   )
 }
@@ -399,7 +481,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null
 }
 
-function World({ time, place, labels, onPick, onReady, reducedMotion }: GlobeSceneProps) {
+function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive }: GlobeSceneProps) {
   const { sky, orbit } = useSky(time)
   const [dots, setDots] = useState<LandDots | null | undefined>(undefined)
   useEffect(() => {
@@ -435,7 +517,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion }: GlobeSce
           { el: labels.moon, pos: moonPos },
         ]}
       />
-      <CameraRig target={pinN} reducedMotion={reducedMotion} />
+      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} />
       <ViewOffset />
       {dots !== undefined && <Ready onReady={onReady} />}
     </>

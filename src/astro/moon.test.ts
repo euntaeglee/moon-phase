@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  moonLookTarget,
   getDayEvents,
   brightLimbAngle,
   getMoonState,
@@ -87,3 +88,25 @@ describe('brightLimbAngle', () => {
     expect(a).toBeGreaterThan(180)
   })
 })
+
+describe('moonLookTarget', () => {
+  const seoul = { lat: 37.5665, lon: 126.978 }
+  it('looks at the moon when it is up', () => {
+    const d = new Date('2026-12-17T11:00:00Z') // 상현, 서울 20시 — 남서 하늘
+    const t = moonLookTarget(d, seoul)
+    const s = getMoonState(d, seoul)
+    expect(t.below).toBe(false)
+    expect(t.azimuth).toBeCloseTo(s.horizon.azimuth, 6)
+  })
+  it('looks at the moonrise azimuth on the horizon when the moon is down', () => {
+    const d = new Date('2026-12-08T08:00:00Z') // 삭 직전, 서울 17시 — 달은 졌음
+    const t = moonLookTarget(d, seoul)
+    expect(t.below).toBe(true)
+    expect(t.rise).not.toBeNull()
+    // 겨울 그믐달은 남동쪽에서 뜬다
+    expect(t.azimuth).toBeGreaterThan(100)
+    expect(t.azimuth).toBeLessThan(140)
+    expect(getMoonState(t.rise!, seoul).horizon.altitude).toBeCloseTo(0, 0)
+  })
+})
+

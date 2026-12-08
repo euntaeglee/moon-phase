@@ -13,4 +13,12 @@ export const TOKENS = {
   skyNightHorizon: '#0d1526',
 } as const
 
+/** 하늘 그라데이션 키 (DESIGN §2) — 태양 고도별 [천정, 지평선]. global.css --sky-* 와 동일 */
+export const SKY_KEYS = {
+  day: ['#5d86b8', '#c9d7e4'],
+  civil: ['#1e3256', '#e7a77b'],
+  nautical: ['#0d1830', '#3a4a6b'],
+  night: ['#04060b', '#0d1526'],
+} as const
+
 export type TokenName = keyof typeof TOKENS

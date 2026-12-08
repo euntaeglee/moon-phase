@@ -19,6 +19,12 @@
   /* 하늘 키 컬러 (DESIGN §2) — 밤 */
   --sky-night-top: #04060b;
   --sky-night-horizon: #0d1526;
+  --sky-nautical-top: #0d1830;
+  --sky-nautical-horizon: #3a4a6b;
+  --sky-civil-top: #1e3256;
+  --sky-civil-horizon: #e7a77b;
+  --sky-day-top: #5d86b8;
+  --sky-day-horizon: #c9d7e4;
   --halo-soft: rgba(244, 230, 184, 0.14);
   --dusk-soft: rgba(231, 167, 123, 0.32);
   --cool-soft: rgba(127, 166, 201, 0.2);

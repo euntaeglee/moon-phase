@@ -123,15 +123,16 @@ export function HorizonStrip() {
   )
 }
 
-/** 단계 표시(브레드크럼) — 지구 · 지도 · 하늘. 지도/하강은 M3 */
+/** 단계 표시(브레드크럼) — 지구 · 지도 · 하늘 */
 export function StageNav() {
   const t = useT()
   const stage = useApp((s) => s.stage)
   const setStage = useApp((s) => s.setStage)
   const items: { key: string; label: string; stage: Stage | null }[] = [
     { key: 'globe', label: t.stages.globe, stage: 'globe' },
-    { key: 'map', label: t.stages.map, stage: null },
-    { key: 'sky', label: t.stages.sky, stage: 'ground' },
+    { key: 'map', label: t.stages.map, stage: 'map' },
+    // 지도에서 '하늘'을 누르면 하강 연출로
+    { key: 'sky', label: t.stages.sky, stage: stage === 'map' ? 'descent' : 'ground' },
   ]
   const current = stage === 'ground' || stage === 'descent' ? 'sky' : stage === 'map' ? 'map' : 'globe'
   return (
@@ -141,9 +142,8 @@ export function StageNav() {
           {i > 0 && <i className="stage-nav-sep" aria-hidden />}
           <button
             aria-current={current === it.key ? 'step' : undefined}
-            disabled={!it.stage}
-            title={it.stage ? undefined : t.stages.mapSoon}
-            onClick={() => it.stage && setStage(it.stage)}
+            disabled={stage === 'intro' || stage === 'descent'}
+            onClick={() => current !== it.key && it.stage && setStage(it.stage)}
           >
             <i className="stage-nav-dot" aria-hidden />
             {it.label}

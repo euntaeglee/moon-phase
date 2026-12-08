@@ -2,11 +2,12 @@
  * GLOBE 단계 화면 — 3D 지구본(지연 로드) + 위치 고르기 + 범례.
  * WebGL이 없거나 씬이 실패하면 위치 고르기만 남는 폴백 (PLAN §6).
  */
-import { Component, type ReactNode, Suspense, lazy, useMemo, useRef, useState } from 'react'
+import { Component, type ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { GlobeFlight } from '../scenes/Globe/GlobeScene'
 import { useT } from '../i18n'
 import { fmtInt } from '../i18n/format'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
-import { getGlobeSky } from '../astro/globe'
+import { angularDistance, getGlobeSky } from '../astro/globe'
 import LocationPicker, { choosePlace } from './LocationPicker'
 
 export const loadGlobeScene = () => import('../scenes/Globe/GlobeScene')
@@ -31,7 +32,21 @@ class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode
   }
 }
 
-export default function GlobeStage({ active = true, onEnter, onReady }: { active?: boolean; onEnter: () => void; onReady?: () => void }) {
+/** 지도 화면 코드·타일 미리 받기 (지구본에서 위치를 고르는 동안) */
+export const loadMapStage = () => import('./MapStage')
+
+/** 줌으로 들어갈 때 화면 중심이 핀에서 이만큼(°) 넘게 떨어져 있으면 중심을 새 위치로 */
+const DIVE_REPICK_DEG = 4
+
+interface GlobeStageProps {
+  active?: boolean
+  /** 지도에서 돌아올 때마다 바뀜 → 표면에서 멀어지는 비행 */
+  returnId?: number
+  onEnter: () => void
+  onReady?: () => void
+}
+
+export default function GlobeStage({ active = true, returnId = 0, onEnter, onReady }: GlobeStageProps) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -44,6 +59,40 @@ export default function GlobeStage({ active = true, onEnter, onReady }: { active
   const pinRef = useRef<HTMLDivElement>(null)
   const moonRef = useRef<HTMLDivElement>(null)
   const labels = useMemo(() => ({ pin: pinRef, moon: moonRef }), [])
+  const [flight, setFlight] = useState<GlobeFlight | null>(null)
+  const [diving, setDiving] = useState(false)
+  const flightId = useRef(0)
+
+  useEffect(() => {
+    if (!returnId) return
+    setDiving(false)
+    setFlight({ kind: 'out', id: ++flightId.current })
+  }, [returnId])
+
+  // 위치가 정해지면 지도 타일을 미리 받아 둔다 (잠깐 머문 위치만)
+  useEffect(() => {
+    if (!webgl || !active) return
+    const id = window.setTimeout(() => {
+      loadMapStage().then((m) => m.prefetchMap({ lat: place.lat, lon: place.lon }), () => {})
+    }, 700)
+    return () => window.clearTimeout(id)
+  }, [webgl, active, place.lat, place.lon])
+
+  const enter = useCallback(() => {
+    if (!webgl) return onEnter()
+    setDiving(true)
+    setFlight({ kind: 'in', id: ++flightId.current })
+  }, [webgl, onEnter])
+
+  const onDive = useCallback(
+    (lat: number, lon: number) => {
+      const p = useApp.getState().place
+      if (angularDistance({ lat, lon }, p) > DIVE_REPICK_DEG) choosePlace(lat, lon)
+      enter()
+    },
+    [enter],
+  )
+
   const label = placeDisplayName(place, t.location.default) ?? fmtLatLon(place.lat, place.lon)
   const fallback = (
     <div className="globe-fallback" ref={() => onReady?.()}>
@@ -52,7 +101,7 @@ export default function GlobeStage({ active = true, onEnter, onReady }: { active
   )
 
   return (
-    <section className="globe-stage" aria-label={t.stages.globe} hidden={!active}>
+    <section className={`globe-stage${diving ? ' globe-stage-diving' : ''}`} aria-label={t.stages.globe} data-active={active} aria-hidden={!active}>
       {webgl ? (
         <SceneBoundary fallback={fallback}>
           <Suspense fallback={null}>
@@ -64,6 +113,9 @@ export default function GlobeStage({ active = true, onEnter, onReady }: { active
               onReady={onReady}
               reducedMotion={reducedMotion}
               active={active}
+              flight={flight}
+              onFlightDone={onEnter}
+              onDive={onDive}
             />
           </Suspense>
         </SceneBoundary>
@@ -89,7 +141,7 @@ export default function GlobeStage({ active = true, onEnter, onReady }: { active
         </p>
       )}
 
-      <LocationPicker onEnter={onEnter} />
+      <LocationPicker onEnter={enter} />
 
       <ul className="globe-legend" aria-label="Legend">
         <li><i className="lg-pin" />{t.globe.legendPin}</li>

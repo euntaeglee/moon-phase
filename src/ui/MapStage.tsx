@@ -1,0 +1,225 @@
+/**
+ * MAP · DESCENT 단계 화면 — 3D 지도(지연 로드) + 위치 카드 + 범례 + 하강 HUD.
+ * 지도 원점은 지도에 들어온 위치로 고정, 지도 클릭으로 핀만 옮긴다 (멀리 옮기면 원점도 다시).
+ * 타일이 실패해도 바닥 격자·핀·방위선은 남는다.
+ */
+import { Component, type ReactNode, Suspense, createRef, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { moonLookTarget, getMoonState, horizonToVec } from '../astro/moon'
+import { compassIndex } from '../astro/events'
+import type { Origin } from '../data/tileMath'
+import { toLocal } from '../data/tileMath'
+import { useT } from '../i18n'
+import { fmtTime } from '../i18n/format'
+import type { MapMode, MapSky } from '../scenes/Map/MapScene'
+import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
+import { choosePlace } from './LocationPicker'
+
+export const loadMapScene = () => import('../scenes/Map/MapScene')
+const MapScene = lazy(loadMapScene)
+
+/** 지구본에서 위치를 고르는 동안 지도 코드·타일을 미리 받아 둔다 */
+export function prefetchMap(origin: Origin) {
+  loadMapScene().catch(() => {})
+  import('../scenes/Map/useTiles').then((m) => m.prefetchTiles(origin)).catch(() => {})
+}
+
+/** 핀을 원점에서 이보다 멀리 옮기면 원점을 다시 잡는다 (타일 영역 밖) */
+const REORIGIN_M = 5000
+
+class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+interface MapStageProps {
+  mode: MapMode
+  /** 지도에 들어올 때마다 바뀜 */
+  enterId: number
+  onDescend: () => void
+  onExit: () => void
+  onLanded: () => void
+}
+
+export default function MapStage({ mode, enterId, onDescend, onExit, onLanded }: MapStageProps) {
+  const t = useT()
+  const lang = useApp((s) => s.lang)
+  const place = useApp((s) => s.place)
+  const now = useApp((s) => s.now)
+  const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
+
+  // 원점: 지도에 들어올 때의 위치. 핀이 너무 멀어지면 다시
+  const [origin, setOrigin] = useState<Origin>(() => ({ lat: place.lat, lon: place.lon }))
+  useEffect(() => {
+    setOrigin({ lat: place.lat, lon: place.lon })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enterId])
+  useEffect(() => {
+    const [x, z] = toLocal(place.lon, place.lat, origin)
+    if (Math.hypot(x, z) > REORIGIN_M) setOrigin({ lat: place.lat, lon: place.lon })
+  }, [place.lat, place.lon, origin])
+
+  // 하늘 상태 — 분 단위로 충분
+  const minute = Math.floor(now / 60000)
+  const { sky, look, moonAz, sunAz } = useMemo(() => {
+    const d = new Date(minute * 60000)
+    const m = getMoonState(d, place)
+    const look = moonLookTarget(d, place)
+    const sky: MapSky = {
+      moonDir: m.direction,
+      sunDir: m.sunDirection,
+      moonAlt: m.horizon.altitude,
+      sunAlt: m.sunHorizon.altitude,
+      illumination: m.illumination,
+      lookDir: horizonToVec({ azimuth: look.azimuth, altitude: look.altitude }),
+      below: look.below,
+    }
+    return { sky, look, moonAz: look.azimuth, sunAz: m.sunHorizon.azimuth }
+  }, [minute, place])
+
+  const [progress, setProgress] = useState<[number, number]>([0, 0])
+  const onProgress = useCallback((a: number, b: number) => setProgress((p) => (p[0] === a && p[1] === b ? p : [a, b])), [])
+  const onPick = useCallback((lat: number, lon: number) => choosePlace(lat, lon), [])
+  const [skipId, setSkipId] = useState(0)
+
+  const pinRef = useRef<HTMLDivElement>(null)
+  const moonRef = useRef<HTMLDivElement>(null)
+  const sunRef = useRef<HTMLDivElement>(null)
+  const altRef = useRef<HTMLSpanElement>(null)
+  const compassRefs = useMemo(() => [0, 1, 2, 3].map(() => createRef<HTMLDivElement>()), [])
+  const lookRef = useRef<HTMLDivElement>(null)
+  const labels = useMemo(() => ({ pin: pinRef, moon: moonRef, sun: sunRef, compass: compassRefs, look: lookRef }), [compassRefs])
+
+  const active = mode !== 'hidden'
+  const name = placeDisplayName(place, t.location.default) ?? fmtLatLon(place.lat, place.lon)
+  const deg = (a: number) => `${t.compass[compassIndex(a)]} ${Math.round(a)}°`
+  const status = look.below
+    ? [t.map.moonBelow, look.rise ? t.map.riseAt(fmtTime(look.rise, lang, place.tz)) : null, deg(moonAz)].filter(Boolean).join(' · ')
+    : `${t.map.moonUp} · ${deg(moonAz)} · ${t.panel.altitude} ${Math.round(look.altitude)}°`
+  const loading = progress[1] > 0 && progress[0] < progress[1]
+
+  const fallback = (
+    <div className="map-fallback">
+      <p>{t.globe.fallback}</p>
+    </div>
+  )
+
+  return (
+    <section className={`map-stage map-stage-${mode}`} aria-label={t.stages.map} data-active={active} aria-hidden={!active}>
+      <SceneBoundary fallback={fallback}>
+          <Suspense fallback={null}>
+            <MapScene
+              origin={origin}
+              place={place}
+              sky={sky}
+              mode={mode}
+              enterId={enterId}
+              skipId={skipId}
+              reducedMotion={reducedMotion}
+              labels={labels}
+              altitudeRef={altRef}
+              onPick={onPick}
+              onExit={onExit}
+              onLanded={onLanded}
+              onProgress={onProgress}
+            />
+          </Suspense>
+        </SceneBoundary>
+
+      <div className="map-labels" aria-hidden>
+        <div ref={pinRef} className="map-label map-label-pin" style={{ opacity: 0 }}>
+          <span>{name}</span>
+        </div>
+        <div ref={moonRef} className={`map-label map-label-moon${look.below ? ' is-below' : ''}`} style={{ opacity: 0 }}>
+          <span>
+            {t.map.moonTag} {Math.round(moonAz)}°
+          </span>
+        </div>
+        <div ref={sunRef} className="map-label map-label-sun" style={{ opacity: 0 }}>
+          <span>
+            {t.map.sunTag} {Math.round(sunAz)}°
+          </span>
+        </div>
+        <div ref={lookRef} className={`map-label map-label-look${look.below ? ' is-below' : ''}`} style={{ opacity: 0 }}>
+          <div className="look-inner">
+            <i aria-hidden />
+            <span>{look.below ? (look.rise ? t.map.riseAt(fmtTime(look.rise, lang, place.tz)) : t.map.moonBelow) : t.map.moonUp}</span>
+            <small>{deg(moonAz)}</small>
+          </div>
+        </div>
+        {compassRefs.map((r, i) => (
+          <div key={i} ref={r} className="map-label map-label-compass" style={{ opacity: 0 }}>
+            <span>{t.compass[i * 4]}</span>
+          </div>
+        ))}
+      </div>
+
+      {mode === 'map' && (
+        <>
+          <p className="map-hint">
+            <span>{t.map.pickHint}</span>
+            <span className="dim-text">{t.map.hint}</span>
+          </p>
+
+          <div className="map-card">
+            <p className="eyebrow">{t.globe.place}</p>
+            <p className="map-card-place">{name}</p>
+            <p className={`map-card-status${look.below ? ' is-below' : ''}`}>
+              <i aria-hidden />
+              {status}
+            </p>
+            <div className="map-card-actions">
+              <button className="btn-ghost" onClick={onExit}>
+                <svg viewBox="0 0 16 16" aria-hidden>
+                  <path d="M13 8H3M7 4L3 8l4 4" />
+                </svg>
+                <span>{t.map.toGlobe}</span>
+              </button>
+              <button className="btn-primary" onClick={onDescend}>
+                <span>{t.map.descend}</span>
+                <svg viewBox="0 0 16 16" aria-hidden>
+                  <path d="M8 3v10M4 9l4 4 4-4" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <ul className="map-legend" aria-label="Legend">
+            <li>
+              <i className={`lg-moon-beam${look.below ? ' is-below' : ''}`} />
+              {look.below ? t.map.legendMoonBelow : t.map.legendMoon}
+            </li>
+            <li>
+              <i className="lg-sun-beam" />
+              {t.map.legendSun}
+            </li>
+          </ul>
+
+          <p className="map-attr">{t.map.attribution}</p>
+          {loading && (
+            <p className="map-loading" role="status">
+              <i aria-hidden />
+              {t.map.loading(progress[0], progress[1])}
+            </p>
+          )}
+        </>
+      )}
+
+      {mode === 'descent' && (
+        <div className="descent-hud">
+          <p className="descent-alt">
+            <span className="eyebrow">{t.map.altitude}</span>
+            <span ref={altRef} className="descent-alt-num" />
+          </p>
+          <button className="btn-ghost descent-skip" onClick={() => setSkipId((n) => n + 1)}>
+            {t.map.skip}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}

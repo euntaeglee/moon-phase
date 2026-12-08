@@ -182,6 +182,32 @@ export function nextRiseSet(date: Date, loc: Location, direction: 1 | -1): Date 
   return t ? t.date : null
 }
 
+export interface LookTarget {
+  /** 바라볼 방위/고도 (°) */
+  azimuth: number
+  altitude: number
+  /** 달이 지금 지평선 아래인지 */
+  below: boolean
+  /** 지평선 아래면 다음 월출 시각 (48시간 안) */
+  rise: Date | null
+}
+
+/** 지평선 아래일 때 시선 고도 — 월출 방위의 지평선이 화면 아래쪽 1/3쯤 오도록 */
+export const BELOW_HORIZON_LOOK_ALT = 4
+
+/**
+ * 하강 연출(DESCENT)이 끝날 때 카메라가 바라볼 곳 (PLAN §2.5).
+ * 달이 떠 있으면 달, 지평선 아래면 다음 월출 방위의 지평선.
+ */
+export function moonLookTarget(date: Date, loc: Location): LookTarget {
+  const obs = observerOf(loc)
+  const now = bodyHorizon(A.Body.Moon, date, obs)
+  if (now.altitude > 0) return { azimuth: now.azimuth, altitude: now.altitude, below: false, rise: null }
+  const rise = nextRiseSet(date, loc, 1)
+  const az = rise ? bodyHorizon(A.Body.Moon, rise, obs).azimuth : now.azimuth
+  return { azimuth: az, altitude: BELOW_HORIZON_LOOK_ALT, below: true, rise }
+}
+
 /** date 이후 다가오는 주요 위상 n개 */
 export function upcomingQuarters(date: Date, count = 4): QuarterEvent[] {
   const out: QuarterEvent[] = []
