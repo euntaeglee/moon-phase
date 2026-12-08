@@ -166,7 +166,13 @@
 | M7 | `m7-polish` | 모바일(자이로·바텀시트), 성능, 접근성, 폴백, OG 이미지·파비콘 | Lighthouse 성능 80+, 모바일 실기 확인 |
 | M8 | — | h,Lab 배포 | `moon.interaction.hnine.com`(가칭) 공개 |
 
-## 8. 배포 (h,Lab)
+## 8. 배포
+
+### 8.0 테스트 배포 (Vercel)
+- `euntaeglee/moon-phase`를 Vercel에 Import → 브랜치 푸시마다 프리뷰 URL, main은 프로덕션. 설정은 `vercel.json`.
+- 키·토큰 없이 Git 연동만 사용. h,Lab 배포는 M8에서.
+
+### 8.1 h,Lab
 - 빌드 산출물 `dist/` (정적, `base: './'`) 를 h,Lab **deploy** 로 올림 → `<name>.interaction.hnine.com`.
 - 가장 쉬운 경로: **로컬 Claude Code**에서 h-lab 커넥터 연결 후 요청
   ```
@@ -191,4 +197,5 @@
 - (M1) **월식 가시성**: 부분식(없으면 반영식) 구간을 5분 간격 샘플, 달 윗가장자리 고도 > −0.26° → 전 과정 / 일부 / 안 보임
 - (M1) **한글 디스플레이 폰트**: 사전 글자만 서브셋(43KB). 한글 문자열 추가 후 `npm run fonts -- <원본 ttf>`
 - (M1) 공유 URL 읽기 `?lat&lon&name&t&lang` 지원 (생성은 M5)
+- (M1) 테스트 배포는 Vercel(Git 연동 프리뷰), 정식 배포는 h,Lab
 - (M1) 작업 브랜치: 클라우드 세션 지정 브랜치(`claude/*`) 사용 — 표의 브랜치 이름은 참고
