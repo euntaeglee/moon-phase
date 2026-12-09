@@ -121,6 +121,7 @@ export const greenFrag = /* glsl */ `
 
 export const roadFrag = /* glsl */ `
   uniform vec3 uCool;
+  uniform vec3 uDusk;
   uniform vec3 uMoon;
   uniform float uDay;
   varying vec3 vWorld;
@@ -144,6 +145,16 @@ export const roadFrag = /* glsl */ `
     float low = smoothstep(15.0, 500.0, cameraPosition.y);
     col *= mix(0.35, 1.0, low);
     a *= mix(0.28, 1.0, low);
+    // 밤: 가로등 웅덩이 (따뜻한 나트륨빛) — 28m 격자마다 하나, 위치는 흔들어서
+    if (vRank >= 0.0) {
+      float night = 1.0 - smoothstep(0.0, 0.5, uDay);
+      vec2 cell = floor(vWorld.xz / 28.0);
+      vec2 lamp = (cell + 0.5 + (vec2(fract(sin(dot(cell, vec2(12.9, 78.2))) * 43758.5), fract(sin(dot(cell, vec2(39.3, 11.1))) * 24634.6)) - 0.5) * 0.5) * 28.0;
+      float r = length(vWorld.xz - lamp);
+      float pool = exp(-r * r / 90.0) * night * (0.4 + 0.6 * vRank);
+      col += uDusk * pool * mix(0.9, 0.35, low);
+      a = max(a, pool * 0.75 * mix(1.0, 0.5, low));
+    }
     gl_FragColor = vec4(fog(col, vWorld), a);
     #include <colorspace_fragment>
   }
@@ -162,7 +173,10 @@ export const buildingVert = /* glsl */ `
   varying vec3 vNormal;
   varying float vTop;
   varying float vH;
+  varying vec2 vCenter;
+  varying float vBase;
   void main() {
+    vCenter = aCenter;
     vec2 d = aCenter - uPin;
     float dist = length(d);
     // 눈에서 가까운 건물부터 솟아오름 (안쪽 → 바깥 물결)
@@ -184,6 +198,7 @@ export const buildingVert = /* glsl */ `
     float y = mix(base, top, position.y);
     vTop = position.y;
     vH = top;
+    vBase = base;
     vec4 w = modelMatrix * vec4(position.x, y, position.z, 1.0);
     vWorld = w.xyz;
     vNormal = normal;
@@ -196,18 +211,61 @@ export const buildingFrag = /* glsl */ `
   uniform vec3 uInk2;
   uniform vec3 uHalo;
   uniform vec3 uCool;
+  uniform vec3 uDusk;
   uniform vec3 uMoonDir;
   uniform vec3 uSunDir;
   uniform float uMoonLight;
   uniform float uDay;
+  uniform float uGrow;
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying float vTop;
   varying float vH;
+  varying vec2 vCenter;
+  varying float vBase;
   ${FOG}
+  // sin 없는 해시 (보간된 varying의 미세 오차가 증폭되지 않게 정수 격자로만 호출)
+  float hash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  /** 창문 불빛 (밤 도시) — 벽 좌표(u = 벽을 따라, y = 높이)에 층·칸 격자, 칸마다 켜짐/꺼짐·색 */
+  vec3 windows(vec3 n, float night) {
+    vec2 t = normalize(vec2(-n.z, n.x));
+    float u = dot(vWorld.xz, t);
+    float y = vWorld.y - vBase;
+    vec2 cellSize = vec2(3.1, 3.5);
+    vec2 g = vec2(u, y) / cellSize;
+    vec2 id = floor(g);
+    vec2 f = fract(g);
+    vec2 bid = floor(vCenter + 0.5);
+    float seed = hash(bid * 0.37 + id * vec2(1.7, 9.3));
+    float bseed = hash(bid * 0.11);
+    // 건물마다 불 켜진 비율이 다름 (사무실·주거), 밤이 깊을수록 조금 줄어듦
+    float lit = step(seed, mix(0.12, 0.55, bseed) * night);
+    // 창 모양: 칸 안의 직사각형 (가장자리 부드럽게)
+    vec2 aa = fwidth(g) * 1.2;
+    vec2 lo = vec2(0.22, 0.28), hi = vec2(0.78, 0.8);
+    vec2 inside = smoothstep(lo - aa, lo + aa, f) * (1.0 - smoothstep(hi - aa, hi + aa, f));
+    float win = inside.x * inside.y;
+    // 멀어서 창이 픽셀보다 작아지면 평균 밝기로 (모아레 방지)
+    float far = smoothstep(0.35, 0.9, max(aa.x, aa.y));
+    float avg = mix(0.12, 0.55, bseed) * night * 0.3;
+    float k = mix(win * lit, avg, far);
+    // 1층·지붕 근처 제외, 낮은 건물(창고 등)은 적게
+    k *= step(2.5, y) * step(y, vH - vBase - 1.2) * smoothstep(5.0, 9.0, vH - vBase);
+    // 따뜻한 백열(대부분) · 차가운 형광/모니터(일부) · 밝기 편차
+    vec3 warm = mix(uDusk, uHalo, 0.55);
+    vec3 col = mix(warm, uCool * 1.3, step(0.78, hash(id + bid)));
+    return col * k * (0.55 + 0.6 * hash(id.yx * 3.1 + bid * 1.3));
+  }
+
   void main() {
     vec3 n = normalize(vNormal);
     bool roof = n.y > 0.5;
+    float night = 1.0 - smoothstep(0.0, 0.6, uDay);
     // 밤: 잉크 실루엣 + 달 쪽 면 림라이트 / 낮: 하늘빛 확산
     vec3 base = roof ? uInk2 * 1.25 : uInk1 * 1.35;
     float sky = 0.5 + 0.5 * n.y;
@@ -219,10 +277,16 @@ export const buildingFrag = /* glsl */ `
     float sunFace = max(dot(n, uSunDir), 0.0);
     vec3 dayCol = uCool * (0.22 + 0.38 * sunFace) + uInk2 * 0.5;
     col = mix(col, dayCol, uDay * uDay * 0.8);
-    // 꼭대기로 갈수록 하늘(안개)색이 살짝 비침 — 대기감
-    if (!roof) col = mix(col, uFogColor, 0.1 * vTop * smoothstep(8.0, 60.0, vH));
-    // 벽 아래쪽은 살짝 어둡게 (접지감)
-    if (!roof) col *= mix(0.6, 1.0, smoothstep(0.0, min(vH, 30.0), vWorld.y));
+    if (!roof) {
+      // 꼭대기로 갈수록 하늘(안개)색이 비침 — 대기감 · 벽 아래쪽은 어둡게 (접지감)
+      col = mix(col, uFogColor, 0.14 * vTop * smoothstep(8.0, 60.0, vH));
+      col *= mix(0.55, 1.0, smoothstep(0.0, min(vH, 30.0), vWorld.y));
+      // 창문 불빛 (건물이 다 솟은 뒤에)
+      col += windows(n, night) * smoothstep(0.6, 1.0, uGrow) * 1.15;
+      // 스카이라인: 옥상 모서리에 달빛 헤어라인
+      float edge = smoothstep(0.985, 1.0, vTop) * smoothstep(8.0, 30.0, vH);
+      col += uHalo * edge * (0.08 + 0.25 * uMoonLight) * night;
+    }
     gl_FragColor = vec4(fog(col, vWorld), 1.0);
     #include <colorspace_fragment>
   }
@@ -252,6 +316,9 @@ export const skyFrag = /* glsl */ `
     float toward = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), 0.0);
     float tw = smoothstep(-0.32, -0.02, uSunAlt) * smoothstep(0.25, -0.05, uSunAlt);
     col += uDusk * pow(toward, 6.0) * exp(-h * 9.0) * tw * 0.35;
+    // 밤: 도시 불빛이 지평선 쪽 하늘을 따뜻하게 물들임 (광공해)
+    float night = smoothstep(-0.05, -0.2, uSunAlt);
+    col += uDusk * exp(-h * 14.0) * night * 0.07;
     // 지평선 아래는 지평선 색에서 살짝 어둡게
     if (d.y < 0.0) col = uHorizon * 0.8;
     gl_FragColor = vec4(col, 1.0);
