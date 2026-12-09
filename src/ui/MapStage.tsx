@@ -17,6 +17,7 @@ import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
 import TimeScrubber from './TimeScrubber'
+import { PRESETS, type WeatherHour, fetchWeather, weatherAt } from '../data/weather'
 import { gyro, gyroSupported, onGyro, startGyro, stopGyro } from '../scenes/common/gyro'
 
 export const loadMapScene = () => import('../scenes/Map/MapScene')
@@ -58,6 +59,21 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const place = useApp((s) => s.place)
   const now = useApp((s) => s.now)
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
+
+  // 날씨 (Open-Meteo, 하늘 장면에 들어갈 때 위치별로 한 번) — 실패하면 맑음
+  const wxPreset = useMemo(() => PRESETS[new URLSearchParams(location.search).get('wx') ?? ''] ?? null, [])
+  const [wxHours, setWxHours] = useState<WeatherHour[]>([])
+  const wantWx = mode !== 'hidden' && !wxPreset
+  useEffect(() => {
+    if (!wantWx) return
+    let alive = true
+    fetchWeather(place.lat, place.lon).then((h) => alive && setWxHours(h))
+    return () => {
+      alive = false
+    }
+  }, [wantWx, place.lat, place.lon])
+  const wxHour = Math.floor(now / 600_000)
+  const weather = useMemo(() => wxPreset ?? weatherAt(wxHours, new Date(wxHour * 600_000)), [wxPreset, wxHours, wxHour])
 
   // 원점: 지도에 들어올 때의 위치. 핀이 너무 멀어지면 다시
   const [origin, setOrigin] = useState<Origin>(() => ({ lat: place.lat, lon: place.lon }))
@@ -197,6 +213,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               onDescendHere={onDescendHere}
               onPush={onPush}
               onAscend={onDescend}
+              weather={weather}
             />
           </Suspense>
         </SceneBoundary>
@@ -351,6 +368,15 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
                 </svg>
                 <span>{gyroFail ? t.ground.gyroDenied : t.ground.gyro}</span>
               </button>
+            )}
+            {weather && (
+              <p className="ground-wx" title={t.weather.source}>
+                <span className="eyebrow">{t.weather.label}</span>
+                <span className="ground-wx-val">
+                  {t.weather.kinds[weather.kind]}
+                  {weather.kind !== 'fog' && <span className="ground-wx-sub"> · {t.weather.cloud(Math.round(weather.cover * 100))}</span>}
+                </span>
+              </p>
             )}
             <p className="ground-fov">
               <span className="eyebrow">{t.ground.fov}</span>

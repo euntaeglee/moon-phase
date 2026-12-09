@@ -24,6 +24,9 @@ import {
   roadFrag,
   skyFrag,
   skyVert,
+  cloudFrag,
+  precipFrag,
+  precipVert,
   waterFrag,
 } from '../../shaders/map'
 import { TOKENS } from '../../styles/tokens'
@@ -33,6 +36,7 @@ import type { Mat3 } from '../../astro/sky'
 import { type HorizonProfile, loadHorizon } from '../../data/terrain'
 import type { Inset } from '../common/indicator'
 import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
+import { CLEAR, type Weather } from '../../data/weather'
 import { BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
 import { dayFactor, skyColors } from './sky'
 import { type TileGeoms, innerRect, useTiles } from './useTiles'
@@ -97,6 +101,8 @@ export interface MapSceneProps {
   onUp: () => void
   onLanded: () => void
   onProgress?: (loaded: number, total: number) => void
+  /** 그 시각의 날씨 (없으면 맑음) */
+  weather?: Weather | null
 }
 
 const C = (hex: string) => new THREE.Color(hex)
@@ -155,6 +161,8 @@ function useShared() {
       uLookH: { value: new THREE.Vector2(0, -1) },
       uSightTan: { value: 0 },
       uClear: { value: 0 },
+      /** 날씨에 따른 안개 배율 */
+      uFogMul: { value: 1 },
       uInk0: { value: C(TOKENS.ink0) },
       uInk1: { value: C(TOKENS.ink1) },
       uInk2: { value: C(TOKENS.ink2) },
@@ -283,8 +291,47 @@ function Ground({ shared, onPick }: { shared: Shared; onPick: (x: number, z: num
   )
 }
 
+/* ───────── 비·눈 ───────── */
+const PRECIP_N = 5000
+function Precip({ wx, shared, active }: { wx: Weather; shared: Shared; active: boolean }) {
+  const geom = useMemo(() => {
+    const g = new THREE.BufferGeometry()
+    const a = new Float32Array(PRECIP_N * 3)
+    for (let i = 0; i < a.length; i++) a[i] = Math.random()
+    g.setAttribute('position', new THREE.BufferAttribute(a, 3))
+    return g
+  }, [])
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: precipVert,
+        fragmentShader: precipFrag,
+        uniforms: { uTime: shared.uTime, uSnow: { value: 0 }, uBox: { value: 36 }, uPx: { value: 800 }, uColor: { value: new THREE.Color() }, uAmount: { value: 0 } },
+        transparent: true,
+        depthWrite: false,
+      }),
+    [shared],
+  )
+  useEffect(() => () => (geom.dispose(), mat.dispose()), [geom, mat])
+  const ref = useRef<THREE.Points>(null)
+  const { size, camera, gl } = useThree()
+  useFrame(() => {
+    const amt = Math.max(wx.rain, wx.snow)
+    const u = mat.uniforms
+    u.uSnow.value = wx.snow > wx.rain ? 1 : 0
+    u.uAmount.value = amt > 0 ? 0.5 + 0.5 * amt : 0
+    const fov = ((camera as THREE.PerspectiveCamera).fov * Math.PI) / 180
+    u.uPx.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan(fov / 2))
+    // 밤엔 달빛·도시 불빛을 받은 회색, 낮엔 지평선색에 가깝게
+    u.uColor.value.copy(shared.uFogColor.value).lerp(shared.uHalo.value, 0.2 + 0.2 * (1 - shared.uDay.value))
+    geom.setDrawRange(0, Math.round(PRECIP_N * Math.min(1, 0.25 + amt)))
+    if (ref.current) ref.current.visible = active && amt > 0.01 && camera.position.y < 400
+  })
+  return <points ref={ref} geometry={geom} material={mat} renderOrder={60} frustumCulled={false} raycast={() => null} />
+}
+
 /* ───────── 하늘 + 별 ───────── */
-function Sky({ shared, sky, starU }: { shared: Shared; sky: MapSky; starU: StarUniforms }) {
+function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: StarUniforms; wx: Weather }) {
   const domeMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -304,10 +351,50 @@ function Sky({ shared, sky, starU }: { shared: Shared; sky: MapSky; starU: StarU
   uniforms.uSunAlt.value = (sky.sunAlt * Math.PI) / 180
   shared.uFogColor.value.copy(cols[1])
 
+  const cloudMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: skyVert,
+        fragmentShader: cloudFrag,
+        uniforms: {
+          ...shared,
+          uCover: { value: 0 },
+          uLow: { value: 0 },
+          uFlash: { value: 0 },
+        },
+        side: THREE.BackSide,
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    [shared],
+  )
+  useEffect(() => () => cloudMat.dispose(), [cloudMat])
+
   const { camera } = useThree()
   const dome = useRef<THREE.Mesh>(null)
-  useFrame(() => {
+  const clouds = useRef<THREE.Mesh>(null)
+  const flash = useRef({ v: 0, next: 4 })
+  useFrame((_, dt) => {
     dome.current?.position.copy(camera.position)
+    clouds.current?.position.copy(camera.position)
+    const u = cloudMat.uniforms
+    // 운량은 시간 이동 때 갑자기 바뀌지 않게 부드럽게
+    const g = 1 - Math.exp(-Math.min(dt, 0.1) * 2)
+    u.uCover.value += (wx.cover - u.uCover.value) * g
+    u.uLow.value += (wx.low - u.uLow.value) * g
+    // 뇌우: 가끔 번쩍
+    const F = flash.current
+    F.v = Math.max(0, F.v - dt * 5)
+    if (wx.storm) {
+      F.next -= dt
+      if (F.next <= 0) {
+        F.v = 0.6 + Math.random() * 0.6
+        F.next = 2 + Math.random() * 7
+      }
+    }
+    u.uFlash.value = F.v * (Math.random() > 0.3 ? 1 : 0.4)
+    if (clouds.current) clouds.current.visible = u.uCover.value > 0.01
   })
 
   return (
@@ -316,6 +403,10 @@ function Sky({ shared, sky, starU }: { shared: Shared; sky: MapSky; starU: StarU
         <sphereGeometry args={[55000, 48, 24]} />
       </mesh>
       <BscStars eqj={sky.eqj} uniforms={starU} />
+      {/* 구름은 별·달(renderOrder -9~-7) 위, 능선·건물 아래 */}
+      <mesh ref={clouds} material={cloudMat} renderOrder={-6} frustumCulled={false} raycast={() => null}>
+        <sphereGeometry args={[54000, 64, 32]} />
+      </mesh>
     </>
   )
 }
@@ -930,7 +1021,7 @@ function Rig(props: RigProps) {
     const h = Math.max(camera.position.y, 1)
     scaleRef.current = h
     const eyeK = 1 - THREE.MathUtils.smoothstep(h, 30, 2500)
-    shared.uFogDensity.value = THREE.MathUtils.lerp(FOG_MAP, FOG_EYE, eyeK)
+    shared.uFogDensity.value = THREE.MathUtils.lerp(FOG_MAP, FOG_EYE * shared.uFogMul.value, eyeK)
     starU.uOpacity.value = THREE.MathUtils.smoothstep(1 - h / 2500, 0.2, 1) * (1 - 0.92 * day)
     starU.uLimit.value = 6.0 - 3.6 * day - 1.1 * shared.uMoonLight.value
     starU.uZoom.value = END_FOV / cam.fov
@@ -988,6 +1079,7 @@ function Rig(props: RigProps) {
 
 function World(props: MapSceneProps) {
   const { origin, place, sky, mode, enterId, skipId, reducedMotion, labels, ground, altitudeRef, fovRef, moonScale, lookId, onInteract, onPick, onExit, onUp, onLanded, onProgress, onDescendHere, onPush, onAscend } = props
+  const wx = props.weather ?? CLEAR
   const shared = useShared()
   const starU = useMemo<StarUniforms>(() => ({ uOpacity: { value: 0 }, uLimit: { value: 6 }, uZoom: { value: 1 }, uTime: { value: 0 } }), [])
   const scaleRef = useRef(TOP_H)
@@ -1051,7 +1143,9 @@ function World(props: MapSceneProps) {
   shared.uMoonDir.value.set(...sky.moonDir)
   shared.uSunDir.value.set(...sky.sunDir)
   shared.uDay.value = dayFactor(sky.sunAlt)
-  shared.uMoonLight.value = Math.sqrt(sky.illumination) * THREE.MathUtils.smoothstep(sky.moonAlt, -1, 4)
+  // 구름이 두꺼우면 달빛이 건물·능선에 덜 닿음
+  shared.uMoonLight.value = Math.sqrt(sky.illumination) * THREE.MathUtils.smoothstep(sky.moonAlt, -1, 4) * (1 - 0.65 * wx.cover * (0.4 + 0.6 * wx.low))
+  shared.uFogMul.value = 1 + wx.fog * 7 + wx.rain * 1.5 + wx.snow * 2.5
   {
     // 가까운 능선은 잉크, 먼 능선은 지평선 하늘색으로 (대기 원근)
     const fogC = skyColors(sky.sunAlt)[1]
@@ -1109,7 +1203,8 @@ function World(props: MapSceneProps) {
 
   return (
     <>
-      <Sky shared={shared} sky={sky} starU={starU} />
+      <Sky shared={shared} sky={sky} starU={starU} wx={wx} />
+      <Precip wx={wx} shared={shared} active={mode === 'ground' || mode === 'descent'} />
       <MoonSphere
         dir={moonDir}
         body={sky.moonBody}

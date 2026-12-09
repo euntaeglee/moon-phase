@@ -449,3 +449,120 @@ export const starsFrag = /* glsl */ `
     #include <colorspace_fragment>
   }
 `
+
+/**
+ * 구름층 (실제 날씨 운량) — 하늘 돔 앞, 달·별 위에 그린다.
+ * 방향을 구름 높이의 평면에 투영해 fbm, 바람에 천천히 흐름.
+ * 밤: 아래는 도시 불빛, 달 쪽 가장자리는 은빛 / 낮: 흰 윗면·회색 밑면.
+ */
+export const cloudFrag = /* glsl */ `
+  uniform float uCover;
+  uniform float uLow;
+  uniform float uDay;
+  uniform float uTime;
+  uniform float uMoonLight;
+  uniform float uFlash;
+  uniform vec3 uMoonDir;
+  uniform vec3 uSunDir;
+  uniform vec3 uFogColor;
+  uniform vec3 uInk1;
+  uniform vec3 uHalo;
+  uniform vec3 uDusk;
+  uniform vec3 uCool;
+  varying vec3 vDir;
+  float h21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
+  }
+  float fbm(vec2 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; }
+    return s;
+  }
+  void main() {
+    vec3 d = normalize(vDir);
+    if (d.y <= 0.0 || uCover < 0.01) discard;
+    // 구름 평면 투영 (지평선 쪽은 압축돼 멀리 깔림)
+    vec2 p = d.xz / (d.y + 0.08) * 1.3;
+    vec2 wind = vec2(uTime * 0.006, uTime * 0.0021);
+    float n = fbm(p + wind) * 0.72 + fbm(p * 3.3 - wind * 1.6) * 0.28;
+    float c = uCover;
+    float dens = smoothstep(1.0 - c * 0.92 - 0.12, 1.0 - c * 0.92 + 0.22 + 0.2 * uLow, n + c * 0.08);
+    dens = max(dens, smoothstep(0.85, 1.0, c) * 0.9); // 흐림: 거의 한 장
+    float thick = smoothstep(0.25, 1.0, dens) * (0.55 + 0.45 * uLow);
+    float night = 1.0 - smoothstep(0.0, 0.6, uDay);
+
+    // 낮: 지평선색을 밝힌 윗면 · 두꺼운 곳 회색 밑면
+    vec3 dayC = mix(min(uFogColor * 1.35 + 0.08, vec3(1.0)), uFogColor * 0.62, thick);
+    float sunSide = pow(max(dot(d, uSunDir), 0.0), 6.0);
+    dayC += uDusk * sunSide * 0.25 * (1.0 - thick);
+    // 밤: 잉크 + 도시 불빛이 밑면을 물들임 + 달빛
+    vec3 nightC = uInk1 * (0.75 + 0.55 * (1.0 - thick));
+    nightC += uDusk * 0.05 * (0.3 + 0.7 * thick) * (1.0 - 0.7 * d.y);
+    nightC += uHalo * uMoonLight * 0.1 * (1.0 - thick);
+    // 달 주변: 얇은 가장자리는 은빛, 얇은 구름 뒤 달은 코로나
+    float m = max(dot(d, uMoonDir), 0.0);
+    float edge = dens * (1.0 - thick);
+    nightC += uHalo * uMoonLight * (pow(m, 60.0) * 1.6 * edge + pow(m, 900.0) * 1.4 * (1.0 - thick));
+    vec3 col = mix(nightC, dayC, 1.0 - night);
+    // 번개: 구름 전체가 잠깐 밝아짐
+    col += uCool * uFlash * (0.4 + 0.6 * thick);
+    // 지평선 쪽은 대기에 녹아듦
+    float hz = smoothstep(0.0, 0.22, d.y);
+    col = mix(uFogColor, col, hz);
+    float a = dens * mix(0.72, 0.96, thick) * mix(0.55, 1.0, hz);
+    // 달 원반 근처: 얇은 구름은 비쳐 보이게 (달을 보러 온 화면이니까)
+    a *= 1.0 - 0.6 * smoothstep(0.9994, 0.99985, m) * (1.0 - 0.7 * thick);
+    gl_FragColor = vec4(col, a);
+    #include <colorspace_fragment>
+  }
+`
+
+/**
+ * 비·눈 입자 — 카메라 둘레 상자 안에서 무한히 반복(래핑).
+ * 비는 세로로 긴 줄, 눈은 부드러운 점이 흔들리며 내림.
+ */
+export const precipVert = /* glsl */ `
+  uniform float uTime;
+  uniform float uSnow;
+  uniform float uBox;
+  uniform float uPx;
+  varying float vA;
+  varying float vSnow;
+  void main() {
+    vec3 seed = position;
+    float speed = mix(11.0, 1.1, uSnow) * (0.8 + 0.4 * seed.x);
+    vec3 drift = vec3(sin(uTime * 0.7 + seed.z * 30.0) * 0.4, 0.0, cos(uTime * 0.6 + seed.x * 30.0) * 0.4) * uSnow;
+    vec3 rel = seed * uBox - vec3(0.0, uTime * speed, 0.0) + drift;
+    vec3 w = cameraPosition + (fract((rel - cameraPosition) / uBox) - 0.5) * uBox;
+    vec4 mv = viewMatrix * vec4(w, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float dist = max(-mv.z, 0.3);
+    gl_PointSize = clamp(uPx * mix(0.5, 0.06, uSnow) / dist, 1.5, mix(56.0, 24.0, uSnow));
+    vA = smoothstep(uBox * 0.5, uBox * 0.2, dist) * smoothstep(0.3, 1.5, dist);
+    vSnow = uSnow;
+  }
+`
+
+export const precipFrag = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uAmount;
+  varying float vA;
+  varying float vSnow;
+  void main() {
+    vec2 q = gl_PointCoord - 0.5;
+    // 비: 가는 세로 줄 (위아래로 흐려짐) / 눈: 둥근 점
+    float rain = (1.0 - smoothstep(0.004, 0.022, abs(q.x))) * (1.0 - smoothstep(0.05, 0.5, abs(q.y)));
+    float snow = 1.0 - smoothstep(0.15, 0.5, length(q));
+    float a = mix(rain * 0.3, snow * 0.85, vSnow) * vA * uAmount;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(uColor, a);
+    #include <colorspace_fragment>
+  }
+`

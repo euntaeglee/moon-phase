@@ -162,7 +162,13 @@ const ko = {
     gyroDenied: '동작 권한 없음',
     toGlobe: '지구본',
     toMap: '지도',
-    attribution: '지형 AWS Terrain Tiles · 별 Yale Bright Star Catalog · © OpenStreetMap contributors',
+    attribution: '지형 AWS Terrain Tiles · 날씨 Open-Meteo · 별 Yale Bright Star Catalog · © OpenStreetMap contributors',
+  },
+  weather: {
+    label: '날씨',
+    source: '날씨 Open-Meteo (이 위치의 시간별 예보·관측)',
+    cloud: (p: number) => `구름 ${p}%`,
+    kinds: { clear: '맑음', partly: '구름 조금', cloudy: '구름 많음', overcast: '흐림', fog: '안개', drizzle: '이슬비', rain: '비', snow: '눈', storm: '뇌우' },
   },
   scrub: {
     label: '시간 이동',

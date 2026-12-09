@@ -661,6 +661,9 @@ dl { margin: 0; }
 .ground-hint { position: absolute; top: 22px; left: 28px; margin: 0; font: 12px/1.3 var(--font-body); color: var(--moon-dim); transition: opacity 1.2s var(--ease); }
 .ground-hint.is-done { opacity: 0; }
 .ground-controls { position: absolute; top: 16px; right: 24px; display: flex; align-items: center; gap: 16px; pointer-events: auto; }
+.ground-wx { margin: 0; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+.ground-wx-val { font: 400 13px/1 var(--font-body); color: var(--moon); white-space: nowrap; }
+.ground-wx-sub { color: var(--moon-dim); }
 .ground-fov { margin: 0; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; min-width: 5ch; }
 .ground-fov-num { font: 400 14px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--halo); }
 .ground-attr { position: absolute; left: 28px; right: 28px; bottom: calc(8px + var(--safe-b)); margin: 0; font: 9.5px/1 var(--font-body); color: var(--moon-dim); opacity: 0.5; text-align: center; }

@@ -25,14 +25,14 @@ npm run build      # tsc + vite build → dist/
 - **천문 계산은 `src/astro/`에서만.** 컴포넌트는 `getMoonState()` 등 결과만 사용. 새 계산은 테스트와 함께 추가.
 - 좌표: 로컬 씬은 x=동, y=위, -z=북, 1단위 = 1m. `horizonToVec()` 사용.
 - 씬: `src/scenes/{Globe,Map,Descent,Ground}/`, HUD/UI: `src/ui/`, 셰이더: `src/shaders/`, 상태: `src/store/`.
-- 외부 데이터는 **키 없는 소스만** (OpenFreeMap, AWS terrarium, Photon/Nominatim). 각 레이어는 실패해도 화면이 깨지지 않게 폴백.
+- 외부 데이터는 **키 없는 소스만** (OpenFreeMap, AWS terrarium, Photon/Nominatim, Open-Meteo). 각 레이어는 실패해도 화면이 깨지지 않게 폴백.
 - 디자인 토큰은 `src/styles/global.css` `:root` 변수 사용, 하드코딩 색 금지 (셰이더 상수는 `src/styles/tokens.ts`로 공유).
 - 큰 정적 에셋(달 텍스처, 별 카탈로그)은 `public/assets/`에 최적화해서(KTX2/webp, 압축 JSON) 넣고 출처를 `public/assets/CREDITS.md`에 기록.
 - 문자열은 i18n 사전(`src/i18n/{ko,en}.ts`)으로. 하드코딩 금지.
 
 ## 금지
 - API 키·토큰·h,Lab 올리기 키를 코드·커밋·문서 어디에도 쓰지 말 것.
-- 사용자 위치를 외부 서버로 저장/전송하지 말 것 (지오코딩 요청 제외).
+- 사용자 위치를 외부 서버로 저장/전송하지 말 것 (지오코딩 요청, Open-Meteo 날씨 요청 제외 — 날씨는 사용자 허용, 2026-12-09, 좌표 소수 2자리로 반올림).
 - 저작권 있는 이미지·폰트 무단 사용 금지 (NASA/OSM 등 공개 데이터는 출처 표기).
 
 ## 배포

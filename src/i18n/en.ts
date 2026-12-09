@@ -159,7 +159,13 @@ const en: Dict = {
     gyroDenied: 'No motion access',
     toGlobe: 'Globe',
     toMap: 'Map',
-    attribution: 'Terrain: AWS Terrain Tiles · Stars: Yale Bright Star Catalog · © OpenStreetMap contributors',
+    attribution: 'Terrain: AWS Terrain Tiles · Weather: Open-Meteo · Stars: Yale Bright Star Catalog · © OpenStreetMap contributors',
+  },
+  weather: {
+    label: 'Weather',
+    source: 'Weather by Open-Meteo (hourly forecast/observations for this place)',
+    cloud: (p: number) => `${p}% cloud`,
+    kinds: { clear: 'Clear', partly: 'Partly cloudy', cloudy: 'Mostly cloudy', overcast: 'Overcast', fog: 'Fog', drizzle: 'Drizzle', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' },
   },
   scrub: {
     label: 'Time travel',
