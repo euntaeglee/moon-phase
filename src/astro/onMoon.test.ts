@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LUNAR_SITES, lunarSky } from './onMoon'
+import { LUNAR_SITES, lunarSky, viewSun } from './onMoon'
 
 const D = new Date(Date.UTC(2026, 11, 9, 12))
 const site = (k: string) => LUNAR_SITES.find((s) => s.key === k)!
@@ -41,5 +41,17 @@ describe('lunar sky', () => {
       const d = r(i).reduce((acc, v, k) => acc + v * r(j)[k], 0)
       expect(d).toBeCloseTo(i === j ? 1 : 0, 6)
     }
+  })
+})
+
+describe('viewSun', () => {
+  it('keeps a high sun, lifts a low or set sun to the minimum altitude with the same azimuth', () => {
+    const high: [number, number, number] = [0, Math.sin(0.6), Math.cos(0.6)]
+    expect(viewSun(high)).toBe(high)
+    const set: [number, number, number] = [Math.cos(-0.3) * 0.6, Math.sin(-0.3), Math.cos(-0.3) * 0.8]
+    const v = viewSun(set, 18)
+    expect(Math.asin(v[1]) * 180 / Math.PI).toBeCloseTo(18, 6)
+    expect(Math.atan2(v[0], v[2])).toBeCloseTo(Math.atan2(0.6, 0.8), 6)
+    expect(Math.hypot(...v)).toBeCloseTo(1, 6)
   })
 })

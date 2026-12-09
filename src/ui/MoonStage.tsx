@@ -121,6 +121,7 @@ export default function MoonStage({ onExit }: { onExit: () => void }) {
               </div>
             </dl>
           )}
+          {s && s.sunAlt < s.litAlt - 0.5 && <p className="lunar-sub lunar-lifted">{t.moonwalk.lifted}</p>}
           <p className="lunar-sub">
             {t.moonwalk.gravity}
             {info && info.walked > 1 && <> · {t.moonwalk.walked(walked)}</>}

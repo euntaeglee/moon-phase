@@ -203,6 +203,7 @@ const ko = {
     sunDown: '밤 · 해가 지평선 아래',
     earthBelow: '지평선 아래',
     earthPhase: (p: number) => `위상 ${p}%`,
+    lifted: '실제로는 해가 낮거나 졌지만, 보기 좋게 해를 띄워 비추는 중',
     lookEarth: '지구 보기',
     gravity: '중력 1/6 · 점프하면 약 2 m',
     walked: (m: string) => `걸은 거리 ${m}`,

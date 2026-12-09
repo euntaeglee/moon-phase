@@ -200,6 +200,7 @@ const en: Dict = {
     sunDown: 'Night · Sun below the horizon',
     earthBelow: 'below the horizon',
     earthPhase: (p: number) => `${p}% lit`,
+    lifted: 'The real Sun is low or set — lit from a raised Sun so you can see',
     lookEarth: 'Look at Earth',
     gravity: '1/6 gravity · jumps reach about 2 m',
     walked: (m: string) => `Walked ${m}`,

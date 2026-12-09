@@ -6,12 +6,14 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { type LunarSky, LUNAR_SITES, lunarSky } from '../../astro/onMoon'
+import { type LunarSky, LUNAR_SITES, lunarSky, viewSun } from '../../astro/onMoon'
+import type { Vec3 } from '../../astro/moon'
 import { earthFrag, earthHaloFrag, earthVert, sunFrag, sunVert } from '../../shaders/moonwalk'
 import { TOKENS } from '../../styles/tokens'
 import { useApp } from '../../store/app'
 import { loadLandMask } from '../Globe/landMask'
 import { BscStars, type StarUniforms } from '../Map/ground'
+import Rabbits from './rabbits'
 import { type Ldem, type Terrain, loadLdem, makeTerrain, vnoise } from './terrain'
 
 const C = (hex: string) => new THREE.Color(hex)
@@ -38,12 +40,16 @@ const RECENTER = 18
 const BOULDER_R = 170
 const BOULDER_CELL = 5
 const BOULDER_MAX = 4000
+/** 실시간이 밤이어도 보기 좋게: 해를 이 고도까지 띄워 조명 (방위는 실제) */
+const MIN_SUN_ALT = 22
+export type MoonSky = LunarSky & { lit: Vec3; litAlt: number }
+
 const ringR = (i: number) => R0 * (R1 / R0) ** (i / (RINGS - 1))
 /** 링 반지름 → 생략할 작은 크레이터 층 (샘플 간격보다 작은 건 계단만 만든다) */
 const minCellAt = (r: number) => Math.max(0, r - 15) * 0.22
 
 export interface MoonInfo {
-  sky: LunarSky
+  sky: MoonSky
   /** 시선 방위·고도(°) */
   heading: number
   pitch: number
@@ -230,7 +236,7 @@ function placeBoulders(mesh: THREE.InstancedMesh, t: Terrain, cx: number, cz: nu
 }
 
 /* ───────── 하늘 ───────── */
-function Earth({ skyRef, timeRef }: { skyRef: RefObject<LunarSky | null>; timeRef: RefObject<number> }) {
+function Earth({ skyRef, timeRef }: { skyRef: RefObject<MoonSky | null>; timeRef: RefObject<number> }) {
   const [mask, setMask] = useState<THREE.Texture | null>(null)
   useEffect(() => {
     let live = true
@@ -307,7 +313,7 @@ function Earth({ skyRef, timeRef }: { skyRef: RefObject<LunarSky | null>; timeRe
   )
 }
 
-function Sun({ skyRef }: { skyRef: RefObject<LunarSky | null> }) {
+function Sun({ skyRef }: { skyRef: RefObject<MoonSky | null> }) {
   const size = SKY_D * Math.tan(SUN_DIAM / 2) * 14
   const mat = useMemo(
     () =>
@@ -327,9 +333,9 @@ function Sun({ skyRef }: { skyRef: RefObject<LunarSky | null> }) {
   useFrame(() => {
     const s = skyRef.current
     if (!s || !ref.current) return
-    ref.current.position.set(s.sun[0], s.sun[1], s.sun[2]).multiplyScalar(SKY_D).add(camera.position)
+    ref.current.position.set(s.lit[0], s.lit[1], s.lit[2]).multiplyScalar(SKY_D).add(camera.position)
     // 지평선에 걸치면 원반이 가려짐 (해 지름 0.53°)
-    mat.uniforms.uVis.value = THREE.MathUtils.smoothstep(s.sunAlt, -0.6, 0.4)
+    mat.uniforms.uVis.value = THREE.MathUtils.smoothstep(s.litAlt, -0.6, 0.4)
   })
   return (
     <mesh ref={ref} material={mat} renderOrder={-6} frustumCulled={false}>
@@ -354,13 +360,15 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
   const terrain = useMemo(() => (ldem === undefined ? null : makeTerrain(ldem, site.lat, site.lon)), [ldem, site.lat, site.lon])
 
   const timeRef = useRef(useApp.getState().now)
-  const skyRef = useRef<LunarSky | null>(null)
+  const skyRef = useRef<MoonSky | null>(null)
   const skyAt = useRef(-1)
   const computeSky = () => {
     const now = useApp.getState().now
     timeRef.current = now
     if (Math.abs(now - skyAt.current) > 20000 || !skyRef.current) {
-      skyRef.current = lunarSky(new Date(now), site.lat, site.lon)
+      const raw = lunarSky(new Date(now), site.lat, site.lon)
+      const lit = viewSun(raw.sun, MIN_SUN_ALT)
+      skyRef.current = { ...raw, lit, litAlt: Math.asin(lit[1]) / DEG }
       skyAt.current = now
     }
     return skyRef.current
@@ -683,16 +691,16 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
     }
 
     /* 빛 — 해(진공: 아주 날카로운 그림자), 지면 반사광, 지구조 */
-    const sunUp = THREE.MathUtils.smoothstep(s.sunAlt, -0.5, 0.6)
+    const sunUp = THREE.MathUtils.smoothstep(s.litAlt, -0.5, 0.6)
     if (sunL.current) {
       const l = sunL.current
       l.intensity = 3.4 * sunUp
-      l.position.set(s.sun[0], s.sun[1], s.sun[2]).multiplyScalar(600).add(cam.position)
+      l.position.set(s.lit[0], s.lit[1], s.lit[2]).multiplyScalar(600).add(cam.position)
       l.target.position.copy(cam.position)
       l.target.updateMatrixWorld()
       l.castShadow = sunUp > 0
     }
-    if (bounce.current) bounce.current.intensity = 0.32 * sunUp * Math.max(0.15, Math.sin(Math.max(0, s.sunAlt) * DEG))
+    if (bounce.current) bounce.current.intensity = 0.32 * sunUp * Math.max(0.15, Math.sin(Math.max(0, s.litAlt) * DEG))
     if (earthL.current) {
       earthL.current.intensity = 2.4 * s.earthIllum ** 1.5 * THREE.MathUtils.smoothstep(s.earthAlt, -1, 2)
       earthL.current.position.set(s.earth[0], s.earth[1], s.earth[2]).multiplyScalar(600).add(cam.position)
@@ -754,6 +762,7 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
       <Sun skyRef={skyRef} />
       <Earth skyRef={skyRef} timeRef={timeRef} />
       <mesh ref={terrainRef} geometry={geos[0]} material={terrainMat} castShadow receiveShadow frustumCulled={false} />
+      {terrain && <Rabbits terrain={terrain} center={center} player={P} />}
       <instancedMesh ref={rocksRef} args={[rockGeo, rockMat, BOULDER_MAX]} castShadow receiveShadow frustumCulled={false} />
     </>
   )

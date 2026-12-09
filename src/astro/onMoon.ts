@@ -99,3 +99,18 @@ export function lunarSky(date: Date, latDeg: number, lonDeg: number): LunarSky {
   const [earthAlt, earthAz] = altAz(earth)
   return { sun, earth, sunAlt, earthAlt, earthAz, earthKm: Math.hypot(m.x, m.y, m.z) * A.KM_PER_AU, earthIllum, eqj, earthBody }
 }
+
+/**
+ * 보기용 해 방향 — 실제 해가 낮거나 지평선 아래여도 최소 고도(°)까지 띄운다 (방위는 실제 그대로).
+ * 달 걷기 화면은 실시간이 밤이어도 지형이 보이게 이 방향으로 조명한다. 지구의 위상은 실제 해로 계산.
+ */
+export function viewSun(sun: Vec3, minAltDeg = 18): Vec3 {
+  const alt = Math.asin(Math.max(-1, Math.min(1, sun[1])))
+  const min = minAltDeg * DEG
+  if (alt >= min) return sun
+  const h = Math.hypot(sun[0], sun[2])
+  // 해가 거의 천정/천저라 방위가 없으면 남쪽에서
+  const ex = h > 1e-6 ? sun[0] / h : 0
+  const ez = h > 1e-6 ? sun[2] / h : 1
+  return [ex * Math.cos(min), Math.sin(min), ez * Math.cos(min)]
+}
