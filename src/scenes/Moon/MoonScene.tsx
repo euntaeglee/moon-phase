@@ -29,11 +29,14 @@ const LOPE_V = 1.1 // 달리기: 캥거루 뛰기
 const FOV = 62
 const FOV_MIN = 4
 const SKY_D = 14000
+/** 해 그림자: 시선 앞쪽 ±SHADOW_R m, 4096² → 약 2.7 cm 텍셀 */
+const SHADOW_R = 55
+const SHADOW_MAP = 4096
 const SUN_DIAM = 0.533 * DEG
 
 /* ── 지형 메시 ── */
-const RINGS = 150
-const SEGS = 256
+const RINGS = 180
+const SEGS = 384
 const R0 = 0.3
 const R1 = 7500
 const RECENTER = 18
@@ -586,6 +589,10 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
   const eqjRef = useRef<LunarSky['eqj']>([1, 0, 0, 0, 1, 0, 0, 0, 1])
   const lastInfo = useRef(0)
   const v3 = useMemo(() => new THREE.Vector3(), [])
+  const shadowTmp = useMemo(
+    () => ({ dir: new THREE.Vector3(), c: new THREE.Vector3(), m: new THREE.Matrix4(), inv: new THREE.Matrix4(), zero: new THREE.Vector3(), yAxis: new THREE.Vector3(0, 1, 0), zAxis: new THREE.Vector3(0, 0, 1) }),
+    [],
+  )
   useFrame((st, rawDt) => {
     const dt = Math.min(rawDt, 0.05)
     const s = computeSky()
@@ -695,8 +702,18 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
     if (sunL.current) {
       const l = sunL.current
       l.intensity = 3.4 * sunUp
-      l.position.set(s.lit[0], s.lit[1], s.lit[2]).multiplyScalar(600).add(cam.position)
-      l.target.position.copy(cam.position)
+      // 그림자 범위를 시선 앞쪽으로 당기고, 빛 공간에서 텍셀 단위로 맞춰 움직일 때 가장자리가 떨리지 않게
+      const sd = shadowTmp.dir.set(s.lit[0], s.lit[1], s.lit[2])
+      const ahead = shadowTmp.c.set(Math.sin(P.current.yaw), 0, -Math.cos(P.current.yaw)).multiplyScalar(SHADOW_R * 0.45).add(cam.position)
+      shadowTmp.m.lookAt(sd, shadowTmp.zero, Math.abs(sd.y) > 0.99 ? shadowTmp.zAxis : shadowTmp.yAxis)
+      shadowTmp.inv.copy(shadowTmp.m).transpose()
+      ahead.applyMatrix4(shadowTmp.inv)
+      const texel = (SHADOW_R * 2) / SHADOW_MAP
+      ahead.x = Math.round(ahead.x / texel) * texel
+      ahead.y = Math.round(ahead.y / texel) * texel
+      ahead.applyMatrix4(shadowTmp.m)
+      l.position.copy(sd).multiplyScalar(600).add(ahead)
+      l.target.position.copy(ahead)
       l.target.updateMatrixWorld()
       l.castShadow = sunUp > 0
     }
@@ -746,15 +763,16 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
         ref={sunL}
         color={TOKENS.sunDisc}
         castShadow
-        shadow-mapSize={[4096, 4096]}
-        shadow-camera-left={-140}
-        shadow-camera-right={140}
-        shadow-camera-top={140}
-        shadow-camera-bottom={-140}
+        shadow-mapSize={[SHADOW_MAP, SHADOW_MAP]}
+        shadow-camera-left={-SHADOW_R}
+        shadow-camera-right={SHADOW_R}
+        shadow-camera-top={SHADOW_R}
+        shadow-camera-bottom={-SHADOW_R}
         shadow-camera-near={1}
         shadow-camera-far={1400}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.04}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.09}
+        shadow-radius={1.6}
       />
       <hemisphereLight ref={bounce} args={[TOKENS.ink0, TOKENS.regolith, 0.2]} />
       <directionalLight ref={earthL} color={TOKENS.earthshine} />

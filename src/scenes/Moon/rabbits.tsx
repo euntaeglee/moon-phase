@@ -20,6 +20,13 @@ const FAR_R = 140
 /** 토끼 키(귀 끝까지, m) */
 const HEIGHT = 0.62
 const DUST_MAX = 400
+/** 털: 표면 위로 겹겹이 쌓는 껍질 수 · 털 길이(m) · 털 간격(m) · 이 거리 밖에선 껍질 생략 */
+const FUR_SHELLS = 16
+const FUR_LEN = 0.017
+const FUR_PITCH = 0.0021
+const FUR_NEAR = 32
+/** 너무 마른 체형 → 몸통을 조금 통통하게 (모델 기준 x = 폭, z = 길이) */
+const PLUMP = [1.16, 1.04, 1.06] as const
 
 interface Ref2 {
   x: number
@@ -81,15 +88,81 @@ function moonFur(src: THREE.MeshStandardMaterial) {
   return m
 }
 
+const DESAT = `
+  float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(pow(lum, 0.7) * 1.08), 0.72);`
+
+/**
+ * 털 껍질 — 같은 뼈대를 쓰는 사본을 법선 방향으로 조금씩 띄우고, 3D 셀 잡음으로 가닥만 남긴다 (shell fur).
+ * 안쪽 껍질은 어둡게(가닥 사이 그늘), 바깥으로 갈수록 가늘어지고 끝은 달빛에 밝게.
+ */
+function furShell(src: THREE.MeshStandardMaterial, layer: number, U: { uLen: { value: number }; uFreq: { value: number } }) {
+  const m = new THREE.MeshStandardMaterial({ map: src.emissiveMap ?? src.map, color: new THREE.Color(TOKENS.moon), roughness: 0.9, side: THREE.FrontSide })
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uLen = U.uLen
+    sh.uniforms.uFreq = U.uFreq
+    sh.uniforms.uLayer = { value: layer }
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uLen; uniform float uFreq; uniform float uLayer; varying vec3 vFurP;')
+      .replace(
+        '#include <skinning_vertex>',
+        `#include <skinning_vertex>
+         vFurP = position * uFreq;
+         transformed += normalize(objectNormal) * uLen * uLayer;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uLayer; varying vec3 vFurP;\nfloat fh(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+         ${DESAT}
+         vec3 cell = floor(vFurP);
+         vec3 f = fract(vFurP) - 0.5;
+         float len = 0.6 + 0.4 * fh(cell);
+         if (uLayer > len) discard;
+         // 끝만 둥글게 가늘어지는 보송한 털 (뾰족한 가시 대신)
+         float t = uLayer / len;
+         float r = 0.72 * sqrt(max(0.0, 1.0 - t * t)) + 0.06;
+         if (length(f) > r) discard;
+         diffuseColor.rgb *= mix(0.72, 1.1, uLayer);`,
+      )
+  }
+  m.customProgramCacheKey = () => 'fur' + layer.toFixed(3)
+  return m
+}
+
+/** 눈동자: 털 위로 띄워(안 그러면 털에 묻힘) 반짝이게 */
+function furEye(src: THREE.MeshStandardMaterial, U: { uLen: { value: number } }) {
+  const m = src.clone()
+  m.roughness = 0.12
+  m.metalness = 0
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uLen = U.uLen
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uLen;')
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed += normalize(objectNormal) * uLen * 0.85;')
+  }
+  m.customProgramCacheKey = () => 'fur-eye'
+  return m
+}
+
 interface Inst {
   root: THREE.Group
   mixer: THREE.AnimationMixer
   act: Record<Clip, THREE.AnimationAction | null>
   cur: Clip | null
+  shells: THREE.Object3D[]
 }
 
-function makeInst(g: GLTF, mats: Map<THREE.Material, THREE.Material>, scale: number, lift: number): Inst {
+interface FurKit {
+  U: { uLen: { value: number }; uFreq: { value: number } }
+  mats: Map<THREE.Material, THREE.Material[]>
+}
+
+function makeInst(g: GLTF, mats: Map<THREE.Material, THREE.Material>, fur: FurKit, scale: number, lift: number): Inst {
   const model = cloneSkinned(g.scene) as THREE.Object3D
+  const shells: THREE.Object3D[] = []
+  const bodies: THREE.SkinnedMesh[] = []
   model.traverse((o) => {
     const m = o as THREE.Mesh
     if (!m.isMesh) return
@@ -99,14 +172,38 @@ function makeInst(g: GLTF, mats: Map<THREE.Material, THREE.Material>, scale: num
     const old = m.material as THREE.MeshStandardMaterial
     let nm = mats.get(old)
     if (!nm) {
-      nm = old.emissiveMap ? moonFur(old) : old
+      nm = old.emissiveMap ? moonFur(old) : furEye(old, fur.U)
       mats.set(old, nm)
+    }
+    if (old.emissiveMap && (m as THREE.SkinnedMesh).isSkinnedMesh) {
+      bodies.push(m as THREE.SkinnedMesh)
+      let layers = fur.mats.get(old)
+      if (!layers) {
+        layers = Array.from({ length: FUR_SHELLS }, (_, k) => furShell(old, (k + 1) / FUR_SHELLS, fur.U))
+        fur.mats.set(old, layers)
+      }
+      ;(m.userData as { furLayers?: THREE.Material[] }).furLayers = layers
     }
     m.material = nm
   })
+  // 같은 뼈대에 묶인 털 껍질 사본
+  for (const b of bodies) {
+    const layers = (b.userData as { furLayers: THREE.Material[] }).furLayers
+    for (const lm of layers) {
+      const sm = new THREE.SkinnedMesh(b.geometry, lm)
+      sm.bind(b.skeleton, b.bindMatrix)
+      sm.position.copy(b.position)
+      sm.quaternion.copy(b.quaternion)
+      sm.scale.copy(b.scale)
+      sm.frustumCulled = false
+      sm.receiveShadow = true
+      b.parent!.add(sm)
+      shells.push(sm)
+    }
+  }
   const inner = new THREE.Group()
   inner.rotation.y = Math.PI // 모델은 +z를 봄 → −z가 앞
-  inner.scale.setScalar(scale)
+  inner.scale.set(scale * PLUMP[0], scale * PLUMP[1], scale * PLUMP[2])
   inner.position.y = lift
   inner.add(model)
   const root = new THREE.Group()
@@ -116,7 +213,7 @@ function makeInst(g: GLTF, mats: Map<THREE.Material, THREE.Material>, scale: num
     const c = g.animations.find((a) => a.name.toLowerCase().includes(k))
     return c ? mixer.clipAction(c) : null
   }
-  return { root, mixer, act: { idle: find('idle'), walk: find('walk'), run: find('run') }, cur: null }
+  return { root, mixer, act: { idle: find('idle'), walk: find('walk'), run: find('run') }, cur: null, shells }
 }
 
 function play(inst: Inst, clip: Clip, fade = 0.35, ts = 1) {
@@ -214,14 +311,26 @@ export default function Rabbits({
     const scale = HEIGHT / Math.max(1e-6, box.max.y - box.min.y)
     const lift = -box.min.y * scale
     const mats = new Map<THREE.Material, THREE.Material>()
+    // 털 길이·간격을 메시 자체 좌표 단위로 (Sketchfab 모델은 노드에 배율이 걸려 있음)
+    let localPerM = 1
+    gltf.scene.updateMatrixWorld(true)
+    gltf.scene.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh
+      if (!sm.isSkinnedMesh) return
+      sm.geometry.computeBoundingBox()
+      const lb = sm.geometry.boundingBox!
+      const ext = Math.max(lb.max.x - lb.min.x, lb.max.y - lb.min.y, lb.max.z - lb.min.z)
+      localPerM = Math.max(localPerM === 1 ? 0 : localPerM, ext / HEIGHT)
+    })
+    const fur: FurKit = { U: { uLen: { value: FUR_LEN * localPerM }, uFreq: { value: 1 / (FUR_PITCH * localPerM) } }, mats: new Map() }
     for (let i = 0; i < N_WANDER; i++) {
-      const it = makeInst(gltf, mats, scale * rnd(0.85, 1.1), lift)
+      const it = makeInst(gltf, mats, fur, scale * rnd(0.85, 1.1), lift)
       it.root.visible = false
       r.add(it.root)
       st.insts.push(it)
       it.mixer.setTime(Math.random() * 2)
     }
-    st.sitter = makeInst(gltf, mats, scale, lift)
+    st.sitter = makeInst(gltf, mats, fur, scale, lift)
     st.sitter.root.visible = false
     r.add(st.sitter.root)
     play(st.sitter, 'idle', 0)
@@ -248,6 +357,7 @@ export default function Rabbits({
       if (st.sitter) r.remove(st.sitter.root)
       r.remove(props)
       mats.forEach((m, k) => m !== k && m.dispose())
+      fur.mats.forEach((ls) => ls.forEach((m) => m.dispose()))
       st.insts = []
       st.sitter = null
       st.bunnies = []
@@ -297,7 +407,7 @@ export default function Rabbits({
     // 토끼는 절구 오른쪽(처음 시선 기준)에 앉아 절구를 보며 고개를 살짝 이쪽으로 — 얼굴이 보이게
     const fx = Math.sin(M.h), fz = -Math.cos(M.h)
     const rx = Math.cos(M.h), rz = Math.sin(M.h)
-    const sx = M.x + rx * 0.62, sz = M.z + rz * 0.62
+    const sx = M.x + rx * 0.74, sz = M.z + rz * 0.74
     const lx = -rx * 0.8 - fx * 0.6, lz = -rz * 0.8 - fz * 0.6
     const sit = st.sitter
     sit.root.visible = true
@@ -377,6 +487,8 @@ export default function Rabbits({
       }
       b.face += wrap(b.h - b.face) * (1 - Math.exp(-dt * 5))
       it.root.visible = true
+      const near = dist < FUR_NEAR
+      if (it.shells[0] && it.shells[0].visible !== near) it.shells.forEach((o) => (o.visible = near))
       it.root.position.set(b.x, ground(b.x, b.z) + b.hy, b.z)
       // 뛸 땐 몸이 진행 방향으로 살짝 기울었다가 착지 전 고개를 듦
       it.root.rotation.set(b.hy > 0 ? THREE.MathUtils.clamp(-b.vy * 0.12, -0.18, 0.18) : 0, -b.face, 0, 'YXZ')

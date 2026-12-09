@@ -70,12 +70,18 @@ export function craterProfile(d: number, r: number): number {
   const depth = 0.38 * r
   const rim = 0.075 * r
   if (d < 1) {
-    // 사발 + 평평한 바닥(큰 크레이터일수록) — 테두리에서 rim과 이어짐
-    const floor = Math.min(1, Math.max(0, (0.25 - d) / 0.25)) * 0.12
-    return rim - (depth + rim) * Math.max(0, 1 - d * d) ** 0.9 + floor * depth
+    // 사발: 중심·테두리 모두 기울기 0 (매끈한 곡면 → 메시에서 톱니처럼 깨지지 않음), 안쪽은 살짝 평평한 바닥
+    const k = 1 - d * d
+    const floor = (1 - smoothstep(0, 0.4, d)) * 0.1 * depth
+    return rim - (depth + rim) * k * k + floor
   }
+  // 테두리 바깥: 둥근 둔덕이 가우스로 잦아듦 (분출물)
   const t = d - 1
-  return rim * Math.exp(-t * 3.2) * (1 - Math.min(1, t / 2.5) * 0.3)
+  return rim * Math.exp(-t * t * 3.5)
+}
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
 }
 
 /** 크레이터 층: [격자 크기(m), 있을 확률, 반지름 비율 최소~최대] */
