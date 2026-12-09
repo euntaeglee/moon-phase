@@ -146,7 +146,7 @@ export const landFrag = /* glsl */ `
   uniform vec3 uMoon;
   uniform vec3 uCool;
   uniform vec3 uDusk;
-  uniform float uLevel;   // 0(0.8°) … 3(0.1°), 소수 = 다음 단계로 전환 중
+  uniform float uFill;    // 0 = 도트 격자, 1 = 육지 면 + 해안선 (확대할수록)
   varying vec3 vN;
   varying vec3 vWorld;
 
@@ -184,11 +184,19 @@ export const landFrag = /* glsl */ `
     // 픽셀 크기(°): 위도는 극 말고는 연속 → 화면 미분에 안전
     float aa = max(fwidth(lat), 1e-4);
 
-    float l0 = floor(uLevel);
-    float t = smoothstep(0.2, 0.8, uLevel - l0);
-    float s0 = 0.8 / exp2(l0);
-    float a = dotsAt(lat, lon, s0, aa) * (1.0 - t);
-    if (t > 0.0) a = max(a, dotsAt(lat, lon, s0 * 0.5, aa) * t);
+    // 도트(고정 0.8° 격자)는 확대하며 녹아 사라지고, 육지 면 + 해안선이 떠오른다
+    float a = uFill < 0.999 ? dotsAt(lat, lon, 0.8, aa) * (1.0 - uFill) : 0.0;
+    if (uFill > 0.001) {
+      vec2 uv = vec2(fract((lon + 180.0) / 360.0), (90.0 - lat) / 180.0);
+      vec2 m = texture2D(uMask, uv).rg;
+      float w = max(fwidth(m.r), 1e-3);
+      float land = smoothstep(0.5 - w, 0.5 + w, m.r);
+      float inland = clamp(m.g * 255.0 / 20.0 / 9.0, 0.0, 1.0);
+      float coast = 1.0 - smoothstep(0.0, w * 2.2, abs(m.r - 0.5));
+      // 면은 은은하게(내륙일수록 약간 진하게), 해안선은 또렷하게
+      float fill = land * (0.2 + 0.14 * inland) + coast * 0.55;
+      a = max(a, fill * uFill);
+    }
     if (a <= 0.004) discard;
 
     float sd = dot(n, uSun);

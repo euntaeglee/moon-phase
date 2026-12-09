@@ -111,6 +111,8 @@ const en: Dict = {
     legendOrbit: 'Moon orbit (distance not to scale)',
     moonLabel: (km) => `Moon · ${km} km`,
     attribution: 'Place search © OpenStreetMap contributors · Photon · Nominatim',
+    push: 'Keep scrolling to descend here',
+    pushTouch: 'Keep spreading to descend here',
     privacy: 'Your location never leaves this device. ‘Remember’ saves it here only',
     remember: 'Remember this place on this device',
     rememberNote: 'Next time, open straight to this sky',
@@ -119,6 +121,8 @@ const en: Dict = {
     daySide: 'Day',
   },
   map: {
+    push: 'Keep scrolling to step down',
+    pushTouch: 'Keep spreading to step down',
     hint: 'Drag to pan · scroll to zoom · right-drag to rotate',
     exitHint: 'Zoom out further for the globe',
     descend: 'Descend to the ground',
@@ -153,6 +157,8 @@ const en: Dict = {
     toRise: 'Look toward moonrise',
     gyro: 'Phone view',
     gyroDenied: 'No motion access',
+    toGlobe: 'Globe',
+    toMap: 'Map',
     attribution: 'Terrain: AWS Terrain Tiles · Stars: Yale Bright Star Catalog · © OpenStreetMap contributors',
   },
   scrub: {

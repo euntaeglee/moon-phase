@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 import { fmtInt } from '../i18n/format'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { angularDistance, getGlobeSky } from '../astro/globe'
+import TimeScrubber from './TimeScrubber'
 import LocationPicker, { choosePlace } from './LocationPicker'
 import { PLACES } from '../data/places'
 
@@ -37,7 +38,8 @@ class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode
 export const loadMapStage = () => import('./MapStage')
 
 /** 줌으로 들어갈 때 화면 중심이 핀에서 이만큼(°) 넘게 떨어져 있으면 중심을 새 위치로 */
-const DIVE_REPICK_DEG = 4
+/** 화면 중심이 선택한 위치에서 이보다 멀면 중심을 새 위치로 (확대한 바로 그 자리로 내려감) */
+const DIVE_REPICK_DEG = 1
 
 interface GlobeStageProps {
   active?: boolean
@@ -65,6 +67,7 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
   const [flight, setFlight] = useState<GlobeFlight | null>(null)
   const [diving, setDiving] = useState(false)
   const flightId = useRef(0)
+  const touch = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
 
   useEffect(() => {
     if (!returnId) return
@@ -86,6 +89,15 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
     setDiving(true)
     setFlight({ kind: 'in', id: ++flightId.current })
   }, [webgl, onEnter])
+
+  // 표면 가까이: '계속 스크롤하면 내려가요' 안내 + 진행 막대 (매 프레임 → DOM 직접)
+  const nearRef = useRef<HTMLDivElement>(null)
+  const onNear = useCallback((near: boolean, push: number) => {
+    const el = nearRef.current
+    if (!el) return
+    el.classList.toggle('is-on', near)
+    el.style.setProperty('--push', push.toFixed(3))
+  }, [])
 
   const onDive = useCallback(
     (lat: number, lon: number) => {
@@ -119,6 +131,7 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
               flight={flight}
               onFlightDone={onEnter}
               onDive={onDive}
+              onNear={onNear}
               places={places}
             />
           </Suspense>
@@ -150,7 +163,16 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
         </p>
       )}
 
+      {webgl && (
+        <div ref={nearRef} className="globe-near" aria-hidden>
+          <span>{touch ? t.globe.pushTouch : t.globe.push}</span>
+          <i />
+        </div>
+      )}
+
       <LocationPicker onEnter={enter} />
+      {/* 지구본에서도 시간 이동 — 낮밤 경계·달 직하점이 함께 움직임 */}
+      {active && <TimeScrubber className="scrub-globe" />}
 
       <ul className="globe-legend" aria-label="Legend">
         <li><i className="lg-pin" />{t.globe.legendPin}</li>

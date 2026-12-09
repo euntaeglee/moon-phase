@@ -86,6 +86,12 @@ export interface MapSceneProps {
   /** GROUND에서 시점 조작이 처음 일어났을 때 */
   onInteract?: () => void
   onPick: (lat: number, lon: number) => void
+  /** 지도 최소 거리에서 계속 스크롤 → 그 자리(화면 중심)로 하강 요청 */
+  onDescendHere?: (lat: number, lon: number) => void
+  /** 최소 거리 근처 여부·누적(0~1) — HUD 안내 */
+  onPush?: (near: boolean, push: number) => void
+  /** 하늘에서 계속 축소 → 거슬러 올라감 */
+  onAscend?: () => void
   onExit: () => void
   /** GROUND에서 더 넓게 축소 → 지도로 */
   onUp: () => void
@@ -97,7 +103,14 @@ const C = (hex: string) => new THREE.Color(hex)
 const EYE = 1.7
 const TOP_H = 2300
 const EXIT_DIST = 15000
-const DESCENT_S = 3.6
+/** 지도 최소 거리(m) — 여기서 더 스크롤하면 하강 */
+const MAP_MIN = 120
+/** 버튼으로 하강할 때 걸리는 시간 (스크롤 하강은 사용자 속도) */
+const DESCENT_S = 4.6
+/** 지도 최소 거리에서 이만큼 더 스크롤하면 하강 시작 */
+const DESCEND_WHEEL = 480
+/** 하강 중 휠 델타 → 진행률 */
+const DESCENT_PER_PX = 1 / 1400
 const END_FOV = 55
 const FOG_MAP = 0.000022
 const FOG_EYE = 0.00017
@@ -465,6 +478,10 @@ interface RigProps {
   onLanded: () => void
   onEye: (x: number, z: number) => void
   eyeFor: () => THREE.Vector3
+  onDescendAt?: (x: number, z: number) => void
+  onPush?: (near: boolean, push: number) => void
+  /** 하늘에서 계속 축소 → 하강 경로를 거슬러 지도로 */
+  onAscend?: () => void
 }
 
 /** GROUND 시야각 범위 (망원 줌, PLAN §2.6) */
@@ -473,7 +490,7 @@ const FOV_MAX = 70
 const PITCH_MIN = -25 * (Math.PI / 180)
 const PITCH_MAX = 88 * (Math.PI / 180)
 /** 최대 시야에서 이만큼 더 축소(휠 델타 누적)하면 지도로 */
-const UP_WHEEL = 900
+const UP_WHEEL = 520
 
 /** yaw(북=0, 시계방향)·pitch → 방향 */
 function yawPitchDir(yaw: number, pitch: number, out: THREE.Vector3) {
@@ -487,12 +504,16 @@ function dirYawPitch(d: THREE.Vector3): [number, number] {
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 function Rig(props: RigProps) {
-  const { pin, sky, mode, enterId, skipId, reducedMotion, shared, starU, scaleRef, groundK, ridgeK, altitudeRef, fovRef, lookTarget, lookId, eyeVersion, onExit, onUp, onInteract, onLanded, onEye, eyeFor } = props
+  const { pin, sky, mode, enterId, skipId, reducedMotion, shared, starU, scaleRef, groundK, ridgeK, altitudeRef, fovRef, lookTarget, lookId, eyeVersion, onExit, onUp, onInteract, onLanded, onEye, eyeFor, onDescendAt, onPush, onAscend } = props
   const controls = useRef<OrbitControlsImpl>(null)
   const { camera, gl } = useThree()
   const cam = camera as THREE.PerspectiveCamera
   const enter = useRef<{ from: THREE.Vector3; fromT: THREE.Vector3; to: THREE.Vector3; t: number } | null>(null)
-  const descent = useRef<{ s: THREE.Vector3; c1: THREE.Vector3; c2: THREE.Vector3; e: THREE.Vector3; look0: THREE.Vector3; look1: THREE.Vector3; t: number; fov0: number } | null>(null)
+  /** 하강: t = 화면 진행(부드럽게 goal을 따라감), goal = 목표(버튼이면 자동 증가, 스크롤이면 사용자 입력) */
+  const descent = useRef<{ s: THREE.Vector3; c1: THREE.Vector3; c2: THREE.Vector3; e: THREE.Vector3; look0: THREE.Vector3; look1: THREE.Vector3; t: number; goal: number; auto: boolean; input: number; fov0: number; fov1: number; dir: number } | null>(null)
+  /** 스크롤로 하강을 시작했는지 (자동 재생 대신 사용자 스크롤을 따름) */
+  const scrollStart = useRef(false)
+  const push = useRef({ v: 0, t: 0, near: false })
   const exited = useRef(false)
   const landed = useRef(false)
 
@@ -519,11 +540,32 @@ function Rig(props: RigProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enterId])
 
-  // 하강 시작
+  // 하강 시작 (하늘에서 왔으면 같은 길을 거슬러 오르는 상승)
+  const prevMode = useRef(mode)
   useEffect(() => {
+    const from = prevMode.current
+    prevMode.current = mode
     if (mode !== 'descent') return
     landed.current = false
     enter.current = null
+    if (from === 'ground') {
+      const e = camera.position.clone()
+      const fwd = new THREE.Vector3()
+      camera.getWorldDirection(fwd)
+      const Fh = new THREE.Vector3(fwd.x, 0, fwd.z)
+      if (Fh.lengthSq() < 1e-6) Fh.set(0, 0, -1)
+      Fh.normalize()
+      const top = new THREE.Vector3(e.x, 0, e.z).addScaledVector(Fh, -TOP_H * 0.3)
+      top.y = TOP_H * 0.75
+      const look0 = new THREE.Vector3(e.x, 0, e.z)
+      const c1 = new THREE.Vector3(e.x, TOP_H * 0.32, e.z).addScaledVector(Fh, -TOP_H * 0.2)
+      const c2 = new THREE.Vector3(e.x, 40, e.z).addScaledVector(Fh, -70)
+      const look1 = e.clone().addScaledVector(fwd, 5000)
+      controls.current?.target.copy(look0)
+      descent.current = { s: top, c1, c2, e, look0, look1, t: 1, goal: reducedMotion ? 0 : 0.94, auto: false, input: performance.now(), fov0: 45, fov1: cam.fov, dir: -1 }
+      if (reducedMotion) descent.current.t = 0
+      return
+    }
     const s = camera.position.clone()
     const look0 = controls.current?.target.clone() ?? pin.clone()
     const D = new THREE.Vector3(...sky.lookDir).normalize()
@@ -538,13 +580,83 @@ function Rig(props: RigProps) {
     const c1 = new THREE.Vector3(e.x, h * 0.42, e.z).addScaledVector(Dh, -h * 0.28)
     const c2 = new THREE.Vector3(e.x, 40, e.z).addScaledVector(Dh, -70)
     const look1 = e.clone().addScaledVector(D, 5000)
-    descent.current = { s, c1, c2, e, look0, look1, t: reducedMotion ? 1 : 0, fov0: cam.fov }
+    const auto = reducedMotion || !scrollStart.current
+    descent.current = { s, c1, c2, e, look0, look1, t: reducedMotion ? 1 : 0, goal: reducedMotion ? 1 : scrollStart.current ? 0.06 : 0, auto, input: performance.now(), fov0: cam.fov, fov1: END_FOV, dir: 1 }
+    scrollStart.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
 
   useEffect(() => {
-    if (descent.current) descent.current.t = 1
+    if (descent.current) descent.current.t = descent.current.goal = 1
   }, [skipId])
+
+  // 지도: 최소 거리에서 더 확대(휠·핀치) → 누적 → 화면 중심으로 하강.  하강 중: 스크롤 = 진행(뒤로 스크롤하면 다시 위로)
+  useEffect(() => {
+    if (mode !== 'map' && mode !== 'descent') return
+    const el = gl.domElement
+    const P = push.current
+    P.v = 0
+    const atMin = () => {
+      const c = controls.current
+      return !!c && !enter.current && camera.position.distanceTo(c.target) < MAP_MIN * 1.12
+    }
+    const add = (v: number) => {
+      if (mode === 'descent') {
+        const d = descent.current
+        if (!d) return
+        d.auto = false
+        d.input = performance.now()
+        if (v !== 0) d.dir = Math.sign(v)
+        d.goal = THREE.MathUtils.clamp(d.goal + v * DESCENT_PER_PX, -0.02, 1)
+        return
+      }
+      if (v <= 0) {
+        P.v = Math.max(0, P.v + v * 2)
+        return
+      }
+      if (!atMin()) return
+      P.v += v
+      P.t = performance.now()
+      if (P.v > DESCEND_WHEEL && onDescendAt && controls.current) {
+        P.v = 0
+        scrollStart.current = true
+        onDescendAt(controls.current.target.x, controls.current.target.z)
+      }
+    }
+    const wheel = (e: WheelEvent) => add(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY))
+    const pts = new Map<number, { x: number; y: number }>()
+    let pinch = 0
+    const down = (e: PointerEvent) => pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const move = (e: PointerEvent) => {
+      const p = pts.get(e.pointerId)
+      if (!p) return
+      p.x = e.clientX
+      p.y = e.clientY
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()]
+        const dd = Math.hypot(a.x - b.x, a.y - b.y)
+        if (pinch) add((dd - pinch) * 2.2)
+        pinch = dd
+      }
+    }
+    const up = (e: PointerEvent) => {
+      pts.delete(e.pointerId)
+      pinch = 0
+    }
+    el.addEventListener('wheel', wheel, { passive: true })
+    el.addEventListener('pointerdown', down)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, gl])
 
   /* ── GROUND: 1인칭 둘러보기 ── */
   const look1 = useRef({ yaw: 0, pitch: 0, vy: 0, vp: 0, fov: END_FOV, anim: null as null | { y0: number; p0: number; y1: number; p1: number; t: number } })
@@ -670,7 +782,9 @@ function Rig(props: RigProps) {
         upAcc.current.v += dy
         if (upAcc.current.v > UP_WHEEL) {
           upAcc.current.v = 0
-          onUp()
+          // 같은 길로 거슬러 올라감 (스크롤로 되감기) — 없으면 바로 지도로
+          if (onAscend) onAscend()
+          else onUp()
         }
         return
       }
@@ -747,13 +861,26 @@ function Rig(props: RigProps) {
 
     const d = descent.current
     if (mode === 'descent' && d) {
-      d.t = Math.min(1, d.t + dt / DESCENT_S)
-      const e = descentEase(d.t)
+      if (d.auto) d.goal = Math.min(1, d.goal + dt / DESCENT_S)
+      // 스크롤을 멈추면 아주 천천히 이어서 내려감 (공중에 멈춰 있지 않게)
+      // (마지막으로 민 방향으로 — 내려가던 중이면 내려가고, 오르던 중이면 오름)
+      else if (performance.now() - d.input > 900 && d.goal > 0.04) d.goal = THREE.MathUtils.clamp(d.goal + (d.dir * dt) / (DESCENT_S * 1.6), -0.02, 1)
+      // 진행은 목표를 부드럽게 따라감 → 시작·끝 모두 관성 있게
+      d.t += (d.goal - d.t) * (1 - Math.exp(-dt * (d.auto ? 6 : 2.8)))
+      if (d.goal >= 1 && d.t > 0.996) d.t = 1
+      // 끝까지 되감으면 다시 지도로
+      if (!d.auto && d.goal <= 0 && d.t < 0.01) {
+        d.t = 0
+        descent.current = null
+        onUp()
+        return
+      }
+      const e = descentEase(Math.max(0, d.t))
       bez(d.s, d.c1, d.c2, d.e, e, camera.position)
       const lk = THREE.MathUtils.smoothstep(e, 0.22, 0.97)
       look.lerpVectors(d.look0, d.look1, lk)
       camera.lookAt(look)
-      cam.fov = THREE.MathUtils.lerp(d.fov0, END_FOV, THREE.MathUtils.smoothstep(e, 0.3, 1))
+      cam.fov = THREE.MathUtils.lerp(d.fov0, d.fov1, THREE.MathUtils.smoothstep(e, 0.3, 1))
       cam.updateProjectionMatrix()
       shared.uGrow.value = THREE.MathUtils.clamp((d.t - 0.08) / 0.62, 0, 1)
       shared.uClear.value = THREE.MathUtils.smoothstep(e, 0.45, 0.85)
@@ -816,6 +943,15 @@ function Rig(props: RigProps) {
     // 아주 멀리 축소 → 지구본으로
     if (mode === 'map' && !en && c) {
       const dist = camera.position.distanceTo(c.target)
+      {
+        const P = push.current
+        if (performance.now() - P.t > 500) P.v = Math.max(0, P.v - dt * 600)
+        const near = dist < MAP_MIN * 1.25
+        if (near || near !== P.near) {
+          P.near = near
+          onPush?.(near, Math.min(1, P.v / DESCEND_WHEEL))
+        }
+      }
       if (dist > EXIT_DIST && !exited.current) {
         exited.current = true
         onExit()
@@ -841,17 +977,17 @@ function Rig(props: RigProps) {
       enableDamping
       dampingFactor={0.08}
       screenSpacePanning={false}
-      minDistance={90}
+      minDistance={MAP_MIN}
       maxDistance={EXIT_DIST * 1.15}
       maxPolarAngle={1.05}
-      zoomSpeed={0.9}
+      zoomSpeed={1.15}
       onStart={() => (enter.current = null)}
     />
   )
 }
 
 function World(props: MapSceneProps) {
-  const { origin, place, sky, mode, enterId, skipId, reducedMotion, labels, ground, altitudeRef, fovRef, moonScale, lookId, onInteract, onPick, onExit, onUp, onLanded, onProgress } = props
+  const { origin, place, sky, mode, enterId, skipId, reducedMotion, labels, ground, altitudeRef, fovRef, moonScale, lookId, onInteract, onPick, onExit, onUp, onLanded, onProgress, onDescendHere, onPush, onAscend } = props
   const shared = useShared()
   const starU = useMemo<StarUniforms>(() => ({ uOpacity: { value: 0 }, uLimit: { value: 6 }, uZoom: { value: 1 }, uTime: { value: 0 } }), [])
   const scaleRef = useRef(TOP_H)
@@ -1022,6 +1158,12 @@ function World(props: MapSceneProps) {
         onLanded={onLanded}
         onEye={onEye}
         eyeFor={eyeFor}
+        onPush={onPush}
+        onAscend={onAscend}
+        onDescendAt={(x, z) => {
+          const ll = fromLocal(x, z, origin)
+          onDescendHere?.(ll.lat, ll.lon)
+        }}
       />
       <ScreenLabels items={labelItems} />
     </>

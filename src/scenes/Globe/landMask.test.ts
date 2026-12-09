@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { dotLevel, labelTier } from './lod'
+import { labelTier, landFill, zoomSpeedAt } from './lod'
 
 /** 빌드 스크립트가 쓰는 PNG(RGB 8bit, 필터 0)만 읽는 최소 디코더 */
 function readMask() {
@@ -49,11 +49,18 @@ describe('land mask asset', () => {
 })
 
 describe('globe LOD', () => {
-  it('starts at the base grid and densifies toward the surface', () => {
-    expect(dotLevel(6.6)).toBe(0)
-    expect(dotLevel(2.5)).toBeGreaterThan(0.3)
-    expect(dotLevel(1.55)).toBeGreaterThan(2.4)
-    expect(dotLevel(1.05)).toBe(3)
+  it('dots melt into a filled land surface toward the ground, monotonically', () => {
+    expect(landFill(6.6)).toBe(0)
+    expect(landFill(1.2)).toBe(1)
+    let prev = 0
+    for (let d = 6; d >= 1.1; d -= 0.05) {
+      const v = landFill(d)
+      expect(v).toBeGreaterThanOrEqual(prev)
+      prev = v
+    }
+  })
+  it('zoom slows near the surface', () => {
+    expect(zoomSpeedAt(6.6)).toBeGreaterThan(zoomSpeedAt(1.3))
   })
   it('reveals more labels as you zoom', () => {
     expect(labelTier(6.6)).toBe(1)

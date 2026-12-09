@@ -1,13 +1,18 @@
 /**
- * 지구본 확대 단계 — 카메라 거리(지구 반지름=1) → 도트 단계·라벨 단계.
- * 도트 간격 = 0.8° / 2^level. 간격을 카메라 높이에 비례시켜 화면상 도트 간격이 거의 일정하게 유지된다.
- * 기본 거리(6.6)에선 0, 높이가 절반이 될 때마다 한 단계씩 … 지도 진입 직전(1.55)엔 최대(0.1°).
+ * 지구본 확대 표현 — 도트 격자(0.8°)는 그대로 두고, 표면에 가까워질수록 도트가 녹아
+ * 부드러운 육지 면 + 해안선으로 바뀐다 (격자 밀도가 바뀌며 깜빡이던 방식 대체).
+ * 카메라 거리(지구 반지름 = 1) → 0(도트) … 1(육지 면)
  */
-export const MAX_DOT_LEVEL = 3
+export function landFill(camDist: number): number {
+  const h = camDist - 1
+  const t = Math.min(1, Math.max(0, (2.2 - h) / (2.2 - 0.35)))
+  return t * t * (3 - 2 * t)
+}
 
-export function dotLevel(camDist: number): number {
-  const h = Math.max(camDist - 1, 1e-3)
-  return Math.min(MAX_DOT_LEVEL, Math.max(0, Math.log2(5 / h)))
+/** 확대할수록 줌 속도를 늦춰 표면 앞에서 부드럽게 멈추게 (OrbitControls zoomSpeed) */
+export function zoomSpeedAt(camDist: number): number {
+  const h = camDist - 1
+  return Math.min(0.7, Math.max(0.4, 0.4 + h * 0.06))
 }
 
 /** 라벨 단계: 0 대양 · 1 큰 나라 · 2 나라·대도시 · 3 도시 — 이 단계 이하가 보임 */

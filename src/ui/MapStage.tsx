@@ -97,6 +97,23 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const [progress, setProgress] = useState<[number, number]>([0, 0])
   const onProgress = useCallback((a: number, b: number) => setProgress((p) => (p[0] === a && p[1] === b ? p : [a, b])), [])
   const onPick = useCallback((lat: number, lon: number) => choosePlace(lat, lon), [])
+  // 지도 최소 거리에서 계속 스크롤 → 화면 중심(지금 보고 있는 곳)으로 하강
+  const onDescendHere = useCallback(
+    (lat: number, lon: number) => {
+      const p = useApp.getState().place
+      const [x, z] = toLocal(lon, lat, { lat: p.lat, lon: p.lon })
+      if (Math.hypot(x, z) > 60) choosePlace(lat, lon)
+      onDescend()
+    },
+    [onDescend],
+  )
+  const pushRef = useRef<HTMLDivElement>(null)
+  const onPush = useCallback((near: boolean, v: number) => {
+    const el = pushRef.current
+    if (!el) return
+    el.classList.toggle('is-on', near)
+    el.style.setProperty('--push', v.toFixed(3))
+  }, [])
   const [skipId, setSkipId] = useState(0)
 
   const pinRef = useRef<HTMLDivElement>(null)
@@ -177,6 +194,9 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               onUp={onUp}
               onLanded={onLanded}
               onProgress={onProgress}
+              onDescendHere={onDescendHere}
+              onPush={onPush}
+              onAscend={onDescend}
             />
           </Suspense>
         </SceneBoundary>
@@ -238,6 +258,13 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
       )}
 
       {mode === 'map' && (
+        <div ref={pushRef} className="globe-near map-near" aria-hidden>
+          <span>{touchDevice ? t.map.pushTouch : t.map.push}</span>
+          <i />
+        </div>
+      )}
+
+      {mode === 'map' && (
         <>
           <p className="map-hint">
             <span>{t.map.pickHint}</span>
@@ -290,6 +317,21 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
 
       {mode === 'ground' && (
         <div className="ground-hud">
+          <div className="ground-nav">
+            <button className="ground-back" onClick={onExit}>
+              <svg viewBox="0 0 16 16" aria-hidden>
+                <circle cx="8" cy="8" r="6" />
+                <path d="M2 8h12M8 2c2 2 2.6 3.8 2.6 6S10 12 8 14M8 2C6 4 5.4 5.8 5.4 8S6 12 8 14" />
+              </svg>
+              <span>{t.ground.toGlobe}</span>
+            </button>
+            <button className="ground-back" onClick={onUp}>
+              <svg viewBox="0 0 16 16" aria-hidden>
+                <path d="M2 4.5l4-1.5 4 1.5 4-1.5v8.5l-4 1.5-4-1.5-4 1.5zM6 3v8.5M10 4.5V13" />
+              </svg>
+              <span>{t.ground.toMap}</span>
+            </button>
+          </div>
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
           <TimeScrubber />
           <div className="ground-controls">

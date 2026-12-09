@@ -114,6 +114,8 @@ const ko = {
     legendOrbit: '달 궤도 (거리 축소)',
     moonLabel: (km: string) => `달 · ${km} km`,
     attribution: '장소 검색 © OpenStreetMap contributors · Photon · Nominatim',
+    push: '계속 스크롤하면 이 자리로 내려가요',
+    pushTouch: '계속 벌리면 이 자리로 내려가요',
     privacy: '위치는 외부로 보내지 않아요. 기억하기를 켜면 이 기기에만 저장돼요',
     remember: '이 기기에 위치 기억하기',
     rememberNote: '다음에 열면 바로 이 하늘로',
@@ -122,6 +124,8 @@ const ko = {
     daySide: '낮',
   },
   map: {
+    push: '계속 스크롤하면 땅으로 내려가요',
+    pushTouch: '계속 벌리면 땅으로 내려가요',
     hint: '드래그 이동 · 스크롤 확대 · 우클릭 회전',
     exitHint: '더 축소하면 지구본으로',
     descend: '땅으로 내려가기',
@@ -156,6 +160,8 @@ const ko = {
     toRise: '월출 방위로 보기',
     gyro: '폰으로 보기',
     gyroDenied: '동작 권한 없음',
+    toGlobe: '지구본',
+    toMap: '지도',
     attribution: '지형 AWS Terrain Tiles · 별 Yale Bright Star Catalog · © OpenStreetMap contributors',
   },
   scrub: {

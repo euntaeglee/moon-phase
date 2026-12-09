@@ -16,7 +16,7 @@ const DAY = 86400e3
 const SPAN = 15 * DAY
 const SPEEDS = [1, 60, 3600, 86400]
 
-export default function TimeScrubber() {
+export default function TimeScrubber({ className = '' }: { className?: string }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -126,7 +126,7 @@ export default function TimeScrubber() {
   const d = new Date(now)
 
   return (
-    <div className="scrub" aria-label={t.scrub.label}>
+    <div className={`scrub ${className}`} aria-label={t.scrub.label}>
       <div className="scrub-head">
         <div className="scrub-play">
           <button className="icon-btn scrub-btn" onClick={() => setPlaying((p) => !p)} aria-label={playing ? t.scrub.pause : t.scrub.play} aria-pressed={playing}>
