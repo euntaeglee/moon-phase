@@ -30,7 +30,8 @@ import {
 import { TOKENS } from '../../styles/tokens'
 import { useAdaptiveDpr } from '../common/perf'
 import { loadLandMask } from './landMask'
-import { labelTier, landFill, zoomSpeedAt } from './lod'
+import { labelTier, landFill } from './lod'
+import { handoff } from '../../store/handoff'
 import { PLACES } from '../../data/places'
 
 /** 축소 표시한 달 궤도 반지름 (지구 반지름 = 1). 실제는 ≈ 60 */
@@ -77,10 +78,10 @@ export interface GlobeFlight {
   id: number
 }
 
-/** 지구본 최소 거리 (지구 반지름 = 1, 약 760km 상공) — 여기서 더 스크롤하면 그 자리로 지도 진입 */
-export const MIN_DIST = 1.12
+/** 지구본 최소 거리 (지구 반지름 = 1, 약 38km 상공 — 지도 시작 높이와 이어짐) — 여기서 더 스크롤하면 그 자리로 지도 진입 */
+export const MIN_DIST = 1.006
 /** 최소 거리에서 이만큼 더 스크롤(휠 델타 누적)하면 지도로 — 자동 진입 없음, 사용자가 계속 밀어야 함 */
-const DIVE_WHEEL = 520
+const DIVE_WHEEL = 110
 const FLY_IN_DIST = 1.025
 const FLY_OUT_FROM = 1.3
 
@@ -293,7 +294,7 @@ function Pin({ normal, reducedMotion }: { normal: THREE.Vector3; reducedMotion?:
   const grp = useRef<THREE.Group>(null)
   useFrame(({ clock, camera }) => {
     // 화면에서 거의 같은 크기로 (확대해도 핀이 땅을 덮지 않게)
-    if (grp.current) grp.current.scale.setScalar(THREE.MathUtils.clamp((camera.position.length() - 1) / (CAM_DIST - 1), 0.03, 1))
+    if (grp.current) grp.current.scale.setScalar(THREE.MathUtils.clamp((camera.position.length() - 1) / (CAM_DIST - 1), 0.0006, 1))
     if (ring.current && !reducedMotion) {
       const t = (clock.elapsedTime % 2.4) / 2.4
       ring.current.scale.setScalar(1 + t * 2.2)
@@ -500,9 +501,22 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
         return
       }
       const far = camera.position.distanceTo(to)
+      // 스크롤로 표면까지 왔으면 짧게 이어서 (지도가 같은 높이에서 시작)
+      if (handoff.byScroll) {
+        anim.current = { from: camera.position.clone(), to: target.clone().normalize().multiplyScalar(1.0035), t: 0, dur: 0.35, ease: easeInOutCubic, done }
+        return
+      }
       anim.current = { from: camera.position.clone(), to, t: 0, dur: THREE.MathUtils.clamp(0.9 + far * 0.18, 1.1, 2.0), ease: easeInQuart, done }
     } else {
       diving.current = false
+      if (handoff.byScroll) {
+        // 지도에서 스크롤로 올라왔으면 그 높이 그대로 — 이후는 사용자 스크롤
+        handoff.byScroll = false
+        camera.position.copy(target.clone().normalize().multiplyScalar(MIN_DIST * 1.002))
+        anim.current = null
+        controls.current?.update()
+        return
+      }
       const from = target.clone().normalize().multiplyScalar(FLY_OUT_FROM)
       const to = tiltedDir(target).multiplyScalar(startDist)
       camera.position.copy(reducedMotion ? to : from)
@@ -517,11 +531,13 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
   const onOutRef = useRef(onOut)
   onOutRef.current = onOut
   const lastD = useRef(0)
+  const zoomGoal = useRef<number | null>(null)
   const tmp = useMemo(() => new THREE.Vector3(), [])
   const dive = () => {
     if (diving.current || !onDive) return
     diving.current = true
     push.current.v = 0
+    handoff.byScroll = true
     // 선택한 위치가 화면에 보이면 그곳으로, 아니면 화면 가운데(보이는 그대로, 뷰 오프셋 포함)에 있는 지점으로
     const pinScreen = target.clone().normalize().project(camera)
     const pinFacing = target.clone().normalize().dot(camera.position.clone().normalize()) > 0.2
@@ -538,9 +554,14 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
   }
   useEffect(() => {
     const el = gl.domElement
-    const atMin = () => camera.position.length() < MIN_DIST * 1.03 && !anim.current
+    const atMin = () => camera.position.length() < MIN_DIST * 1.004 && !anim.current
     const atMax = () => camera.position.length() > MAX_DIST * 0.97 && !anim.current
     const add = (v: number) => {
+      // 고도(지표에서의 높이) 비례 줌 — 스크롤한 만큼 같은 비율로 다가감 (표면 앞에서 멈칫하지 않게)
+      if (v !== 0 && !anim.current) {
+        const h0 = zoomGoal.current ?? camera.position.length() - 1
+        zoomGoal.current = THREE.MathUtils.clamp(h0 * Math.exp(-v * 0.0021), MIN_DIST - 1, MAX_DIST - 1)
+      }
       const P = push.current
       if (v <= 0) {
         P.v = Math.max(0, P.v + v * 2)
@@ -563,7 +584,10 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       P.t = performance.now()
       if (P.v > DIVE_WHEEL) dive()
     }
-    const wheel = (e: WheelEvent) => add(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY))
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      add(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY))
+    }
     const pts = new Map<number, { x: number; y: number }>()
     let pinch = 0
     const down = (e: PointerEvent) => pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -583,7 +607,7 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       pts.delete(e.pointerId)
       pinch = 0
     }
-    el.addEventListener('wheel', wheel, { passive: true })
+    el.addEventListener('wheel', wheel, { passive: false })
     el.addEventListener('pointerdown', down)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
@@ -611,11 +635,28 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
   useFrame((_, dt) => {
     const c = controls.current
     if (!c) return
+    // 줌 목표 고도로 부드럽게 (로그 공간 보간)
+    if (zoomGoal.current !== null) {
+      if (anim.current) zoomGoal.current = null
+      else {
+        const h = camera.position.length() - 1
+        const lh = Math.log(h) + (Math.log(zoomGoal.current) - Math.log(h)) * (1 - Math.exp(-dt * 9))
+        camera.position.setLength(1 + Math.exp(lh))
+        if (Math.abs(Math.log(zoomGoal.current / h)) < 1e-3) zoomGoal.current = null
+        c.update()
+      }
+    }
     // 가까울수록 회전을 느리게
     const d = camera.position.length()
+    // 표면 가까이선 near 평면을 당겨 지구가 잘리지 않게
+    const pc = camera as THREE.PerspectiveCamera
+    const nearP = THREE.MathUtils.clamp((d - 1) * 0.3, 0.0004, 0.05)
+    if (Math.abs(pc.near - nearP) > pc.near * 0.05) {
+      pc.near = nearP
+      pc.updateProjectionMatrix()
+    }
     c.rotateSpeed = THREE.MathUtils.clamp((d - 1) * 0.16, 0.08, 0.6)
     const a = anim.current
-    c.zoomSpeed = zoomSpeedAt(d)
     // 확대하는 동안(거리가 줄 때만) 선택한 위치 쪽으로 시선이 서서히 모임 → 확대하면 '내 자리'로 들어감.
     // 회전만 할 땐 건드리지 않음. 위치에서 35° 넘게 떨어져 보고 있으면(다른 곳을 탐색 중) 그대로
     const prevD = lastD.current
@@ -636,8 +677,8 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       const P = push.current
       // 잠시 멈추면 누적이 서서히 풀림 (의도치 않은 진입 방지)
       if (performance.now() - P.t > 500) P.v = Math.max(0, P.v - dt * 600)
-      if (d > MIN_DIST * 1.2) diving.current = false
-      const near = d < MIN_DIST * 1.12
+      if (d > MIN_DIST * 1.05) diving.current = false
+      const near = d < MIN_DIST * 1.02
       if (near !== P.near || near) {
         P.near = near
         onNear?.(near, Math.min(1, P.v / DIVE_WHEEL))
@@ -664,7 +705,7 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       enablePan={false}
       enableDamping
       dampingFactor={0.06}
-      zoomSpeed={0.6}
+      enableZoom={false}
       minDistance={MIN_DIST}
       maxDistance={MAX_DIST}
       onStart={() => {

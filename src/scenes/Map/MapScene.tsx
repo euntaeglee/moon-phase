@@ -43,6 +43,7 @@ import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
 import { CLEAR, type Weather } from '../../data/weather'
 import { BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
 import { dayFactor, skyColors } from './sky'
+import { handoff } from '../../store/handoff'
 import { FEATHER, NEAR_R, type Level, type TileGeoms, levelRect, useTiles } from './useTiles'
 
 type V3 = [number, number, number]
@@ -118,7 +119,7 @@ const MAP_MIN = 120
 /** 버튼으로 하강할 때 걸리는 시간 (스크롤 하강은 사용자 속도) */
 const DESCENT_S = 4.6
 /** 지도 최소 거리에서 이만큼 더 스크롤하면 하강 시작 */
-const DESCEND_WHEEL = 480
+const DESCEND_WHEEL = 140
 /** 하강 중 휠 델타 → 진행률 */
 const DESCENT_PER_PX = 1 / 1400
 const END_FOV = 55
@@ -746,6 +747,16 @@ function Rig(props: RigProps) {
     shared.uPin.value.set(pin.x, pin.z)
     cam.fov = 45
     cam.updateProjectionMatrix()
+    // 지구본에서 스크롤로 내려왔으면 이어지는 높이에서 멈춰 있고, 그다음은 사용자 스크롤대로
+    if (handoff.byScroll) {
+      handoff.byScroll = false
+      camera.position.copy(pin).add(new THREE.Vector3(0, EXIT_DIST * 0.92, EXIT_DIST * 0.05))
+      camera.up.set(0, 1, 0)
+      controls.current?.target.copy(pin)
+      controls.current?.update()
+      enter.current = null
+      return
+    }
     const to = topPose()
     const from = reducedMotion ? to.clone() : pin.clone().add(new THREE.Vector3(0, 16000, 3000))
     camera.position.copy(from)
@@ -1217,6 +1228,7 @@ function Rig(props: RigProps) {
       }
       if (dist > EXIT_DIST && !exited.current) {
         exited.current = true
+        handoff.byScroll = true
         onExit()
       }
       // 핀에서 너무 멀리 끌고 가지 않게 (타일 영역 안)
