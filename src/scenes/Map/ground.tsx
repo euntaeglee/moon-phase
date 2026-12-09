@@ -89,6 +89,12 @@ export const MOON_D = 40000
 /** NASA SVS CGI Moon Kit (LRO LROC WAC 색 지도) — public/assets/CREDITS.md */
 const MOON_MAP_SM = 'assets/moon/lroc-1k.webp'
 const MOON_MAP_LG = 'assets/moon/lroc-4k.webp'
+/** LOLA 고도(CGI Moon Kit ldem_4)에서 만든 경사 지도 — scripts/build-moon-dem.py */
+const MOON_SLOPE = 'assets/moon/slope-4.webp'
+/** slope-4.webp 인코딩 배율 (build-moon-dem.py의 K) */
+export const SLOPE_K = 1.3285
+/** 화면에서 보이게 지형 경사 과장 */
+const SLOPE_EXAGGERATE = 2.2
 /** 지도 고지대(sRGB 177 ≈ 선형 0.447)를 --moon 토큰 밝기로 */
 const MAP_GAIN = 1 / 0.447
 
@@ -126,6 +132,9 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
           uMap: { value: null as THREE.Texture | null },
           uHasMap: { value: 0 },
           uMapGain: { value: MAP_GAIN },
+          uSlope: { value: null as THREE.Texture | null },
+          uHasSlope: { value: 0 },
+          uSlopeScale: { value: (2 / SLOPE_K) * SLOPE_EXAGGERATE },
         },
         transparent: true,
         depthWrite: false,
@@ -166,6 +175,14 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
         () => then?.(),
       )
     use(MOON_MAP_SM, () => use(MOON_MAP_LG))
+    loader.load(MOON_SLOPE, (tex) => {
+      owned.push(tex)
+      if (!live) return
+      tex.colorSpace = THREE.NoColorSpace
+      tex.wrapS = THREE.RepeatWrapping
+      mats.moon.uniforms.uSlope.value = tex
+      mats.moon.uniforms.uHasSlope.value = 1
+    })
     return () => {
       live = false
       owned.forEach((t) => t.dispose())

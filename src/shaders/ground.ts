@@ -62,10 +62,17 @@ export const moonVert = /* glsl */ `
   varying vec3 vBody;
   varying vec3 vNormal;
   varying vec3 vView;
+  varying vec3 vEast;
+  varying vec3 vNorth;
   void main() {
     vBody = normalize(position);
     vec4 w = modelMatrix * vec4(position, 1.0);
     vNormal = normalize(mat3(modelMatrix) * position);
+    // 셀레노그래픽 동·북 접선 (월드) — 실제 지형 경사(LOLA)를 법선에 얹을 때
+    vec3 e = vec3(-vBody.y, vBody.x, 0.0);
+    e = length(e) > 1e-4 ? normalize(e) : vec3(0.0, 1.0, 0.0);
+    vEast = normalize(mat3(modelMatrix) * e);
+    vNorth = normalize(mat3(modelMatrix) * cross(vBody, e));
     vView = normalize(cameraPosition - w.xyz);
     gl_Position = projectionMatrix * viewMatrix * w;
   }
@@ -89,9 +96,14 @@ export const moonFrag = /* glsl */ `
   uniform sampler2D uMap;  // NASA LRO 색 지도 (정거원통, 경도 0° 중앙)
   uniform float uHasMap;   // 0 = 지도 없음 → 절차적 표면
   uniform float uMapGain;  // 지도의 고지대 밝기 → --moon 토큰에 맞춤
+  uniform sampler2D uSlope; // LOLA 고도에서 만든 동·북 경사 (rg, 0.5 = 평지)
+  uniform float uHasSlope;
+  uniform float uSlopeScale; // 텍스처 값 → 경사(과장 포함)
   varying vec3 vBody;
   varying vec3 vNormal;
   varying vec3 vView;
+  varying vec3 vEast;
+  varying vec3 vNorth;
 
   const float D2R = 0.017453292;
 
@@ -215,11 +227,11 @@ export const moonFrag = /* glsl */ `
 
     vec3 alb;
     float m = 0.0;
+    float lon = atan(p.y, p.x);
+    float lat = asin(clamp(p.z, -1.0, 1.0));
+    vec2 uv = vec2(0.5 + lon / 6.2831853, 0.5 + lat / 3.14159265);
     if (uHasMap > 0.5) {
       // 실제 달 지도: 셀레노그래픽 경도(동+)·위도 → UV
-      float lon = atan(p.y, p.x);
-      float lat = asin(clamp(p.z, -1.0, 1.0));
-      vec2 uv = vec2(0.5 + lon / 6.2831853, 0.5 + lat / 3.14159265);
       vec3 t = texture2D(uMap, uv).rgb;
       alb = t * uMoon * uMapGain;
       // 요철은 지도에 이미 있는 크레이터와 겹치므로 바다에서 약하게: 어두운 곳 ≈ 바다
@@ -257,6 +269,18 @@ export const moonFrag = /* glsl */ `
     float lit = clamp(mix(ls, max(mu0, 0.0) * 1.15, 0.25), 0.0, 1.25);
     lit *= smoothstep(-0.015, 0.04, mu0 + 0.02);
     // 크레이터 요철: 화면 공간 미분 범프 → 기하 조명에 곱하는 명암 (터미네이터 근처에서 가장 도드라짐)
+    // 실제 지형(LOLA): 경사로 기운 법선 → 터미네이터 근처 산맥·크레이터 벽의 그림자
+    if (uHasSlope > 0.5) {
+      vec2 sl = (texture2D(uSlope, uv).rg - 0.5) * uSlopeScale;
+      vec3 nt = normalize(ng - (sl.x * normalize(vEast) + sl.y * normalize(vNorth)));
+      float rel = dot(nt, uSunDir) - mu0;
+      float grazingT = 1.0 - smoothstep(0.02, 0.6, mu0);
+      float w = smoothstep(0.0, 0.4, uDetail + 0.15);
+      lit *= clamp(1.0 + rel * (0.5 + 3.0 * grazingT) / (mu0 + 0.25) * w * smoothstep(0.05, 0.3, mu), 0.25, 1.4);
+      // 산꼭대기가 밤 쪽에서도 먼저 햇빛을 받음 (터미네이터 너머 밝은 점)
+      lit += max(dot(nt, uSunDir), 0.0) * (1.0 - smoothstep(-0.06, 0.02, mu0)) * step(mu0, 0.0) * 0.8 * w;
+      h *= 0.35; // 절차적 크레이터는 실제 지형 위 잔디테일로만
+    }
     if (uDetail > 0.01) {
       h *= mix(1.0, 0.4, m);
       vec3 dpx = dFdx(vNormal), dpy = dFdy(vNormal);
