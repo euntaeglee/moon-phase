@@ -32,3 +32,4 @@
 - `public/assets/moon/lroc-4k.webp`, `lroc-1k.webp` — NASA's Scientific Visualization Studio, **CGI Moon Kit** (https://svs.gsfc.nasa.gov/4720), LRO LROC WAC 색 지도 `lroc_color_poles_4k.tif`. NASA 공개 자료(퍼블릭 도메인). webp로 변환·축소. Credit: NASA's Scientific Visualization Studio / LRO
 - `public/assets/moon/slope-4.webp`, `ldem-4.i16.gz` — 같은 CGI Moon Kit의 LOLA 고도 `ldem_4_uint.tif` (4 px/°). `scripts/build-moon-dem.py`로 경사 지도(webp)와 고도(int16 m, gzip)로 변환. Credit: NASA SVS / LRO LOLA. 달 걷기 지형의 큰 기복에도 사용(그 위 크레이터·바위는 절차적 생성)
 - 지도를 못 불러오면 셰이더의 절차적 표면(실제 바다 위치 근사)으로 폴백
+- `public/assets/moon/hare.glb` — "Hare (animated)" by **bluekiwi.dog**, https://sketchfab.com/3d-models/hare-animated-948938cd237d49a9868662213fa05543 , licensed **CC BY 4.0** (http://creativecommons.org/licenses/by/4.0/). 변경: gltf-transform로 텍스처 512px webp·정점 양자화, 화면에서 털 색을 은빛 아이보리로 바꾸고 sheen 재질로 렌더 (달 걷기 모드의 달토끼).

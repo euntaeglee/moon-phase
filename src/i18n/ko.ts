@@ -207,7 +207,7 @@ const ko = {
     lookEarth: '지구 보기',
     gravity: '중력 1/6 · 점프하면 약 2 m',
     walked: (m: string) => `걸은 거리 ${m}`,
-    note: '지형 NASA LRO LOLA 고도 + 절차적 크레이터·바위 · 해·지구·별은 실제 시각의 위치',
+    note: '지형 NASA LRO LOLA 고도 + 절차적 크레이터·바위 · 해·지구·별은 실제 시각의 위치 · 토끼 모델 “Hare (animated)” bluekiwi.dog (CC BY 4.0)',
   },
   scrub: {
     label: '시간 이동',

@@ -221,7 +221,7 @@ function placeBoulders(mesh: THREE.InstancedMesh, t: Terrain, cx: number, cz: nu
       if (hashI(gx, gz, 1) > 0.08 + 0.5 * cluster ** 3) continue
       const x = (gx + hashI(gx, gz, 2)) * BOULDER_CELL, z = (gz + hashI(gx, gz, 3)) * BOULDER_CELL
       if (Math.hypot(x - cx, z - cz) > BOULDER_R) continue
-      if (Math.hypot(x, z) < 3) continue // 착지 자리는 비움
+      if (Math.hypot(x, z) < 7) continue // 착지 자리·절구 주변은 비움
       const size = 0.08 + 1.5 * hashI(gx, gz, 4) ** 4 + 0.12 * hashI(gx, gz, 8)
       const y = t.height(x, z, 0, cx, cz)
       p.set(x - cx, y - size * 0.18, z - cz)
@@ -425,7 +425,7 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
     // 지구 쪽 방위를 보며 시작 (지구가 너무 높으면 지평선은 보이게)
     const toward = s.earthAlt > -3 ? s.earthAz : (Math.atan2(s.sun[0], -s.sun[2]) / DEG + 360) % 360
     p.yaw = toward * DEG
-    p.pitch = 0.02
+    p.pitch = -0.06
     p.fov = FOV
     const c = center.current
     c.x = c.z = 0

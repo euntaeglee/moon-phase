@@ -204,7 +204,7 @@ const en: Dict = {
     lookEarth: 'Look at Earth',
     gravity: '1/6 gravity · jumps reach about 2 m',
     walked: (m: string) => `Walked ${m}`,
-    note: 'Terrain: NASA LRO LOLA elevation + procedural craters and boulders · Sun, Earth and stars at their real positions',
+    note: 'Terrain: NASA LRO LOLA elevation + procedural craters and boulders · Sun, Earth and stars at their real positions · Rabbit model “Hare (animated)” by bluekiwi.dog (CC BY 4.0)',
   },
   scrub: {
     label: 'Time travel',
