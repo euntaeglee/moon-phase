@@ -49,13 +49,15 @@ describe('moon state consistency', () => {
   })
 
   it('distance and apparent size are in physical range', () => {
-    const s = getMoonState(new Date(), SEOUL)
+    // 고정 시각 (실행 시각에 따라 결과가 바뀌지 않게) — 삭 직전: 월령이 가장 큰 경우
+    const s = getMoonState(new Date('2026-12-09T00:40:00Z'), SEOUL)
     expect(s.distanceKm).toBeGreaterThan(356000)
     expect(s.distanceKm).toBeLessThan(407000)
     expect(s.apparentDiameterDeg).toBeGreaterThan(0.48)
     expect(s.apparentDiameterDeg).toBeLessThan(0.57)
     expect(s.ageDays).toBeGreaterThanOrEqual(0)
-    expect(s.ageDays).toBeLessThan(29.6)
+    // 실제 삭망월은 29.27~29.83일로 변함
+    expect(s.ageDays).toBeLessThan(29.9)
   })
 
   it('day events fall inside the requested day', () => {
