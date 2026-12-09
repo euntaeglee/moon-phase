@@ -672,10 +672,10 @@ dl { margin: 0; }
 .scrub {
   position: absolute; left: 28px; right: 28px; bottom: calc(26px + var(--safe-b));
   display: flex; align-items: center; gap: 12px;
-  padding: 8px 10px 8px 10px;
-  background: var(--ink-1-glass); backdrop-filter: blur(16px) saturate(1.1); -webkit-backdrop-filter: blur(16px) saturate(1.1);
-  border: 1px solid var(--line); border-radius: 999px;
+  padding: 0;
+  background: none; border: 0;
   pointer-events: auto;
+  text-shadow: 0 1px 8px var(--ink-0);
 }
 .scrub-btn { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); background: none; color: var(--halo); cursor: pointer; }
 .scrub-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
@@ -817,10 +817,10 @@ dl { margin: 0; }
 .ground-hud .ground-hint { top: 58px; }
 
 /* 지구본 타임 스크러버 — 위치 카드와 범례 사이 */
-.scrub-globe { left: 376px; right: 24px; bottom: calc(28px + var(--safe-b)); z-index: 3; animation: rise 0.6s 0.5s var(--ease) both; }
+.scrub-globe { left: 28px; right: 24px; bottom: calc(28px + var(--safe-b)); z-index: 3; animation: rise 0.6s 0.5s var(--ease) both; }
 .globe-stage-diving .scrub-globe { pointer-events: none; animation: fade-out 0.35s var(--ease) forwards; }
 @media (max-width: 1180px) and (min-width: 861px) {
-  .scrub-globe { left: 376px; right: 24px; }
+  .scrub-globe { left: 28px; right: 24px; }
   .globe-stage .globe-legend { display: none; }
 }
 @media (max-width: 860px) {
@@ -877,3 +877,12 @@ dl { margin: 0; }
 /* 지구본 범례는 스크러버 위로 (스크러버가 넓게 쓰도록) */
 @media (min-width: 861px) { .globe-stage .globe-legend { bottom: calc(160px + var(--safe-b)); } }
 .globe-stage-solar .scrub-globe { left: 28px; transition: left 0.5s var(--ease); }
+
+/* 위치 카드 → '오늘의 달' 패널 맨 위 (데스크톱) */
+.panel-slot:empty { display: none; }
+.panel-place { padding: 18px 0 20px; border-bottom: 1px solid var(--line); animation: fade-in 0.5s var(--ease) both; }
+.panel-place .picker, .panel-place .map-card {
+  position: static; width: auto; inset: auto; padding: 0; margin: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none; animation: none;
+}

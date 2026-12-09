@@ -17,6 +17,7 @@ import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
 import TimeScrubber from './TimeScrubber'
+import { InPanel, usePanelSlot } from './panelSlot'
 import { PRESETS, type WeatherHour, fetchWeather, weatherAt } from '../data/weather'
 import { gyro, gyroSupported, onGyro, startGyro, stopGyro } from '../scenes/common/gyro'
 
@@ -59,6 +60,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const place = useApp((s) => s.place)
   const now = useApp((s) => s.now)
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
+  const slot = usePanelSlot()
 
   // 날씨 (Open-Meteo, 하늘 장면에 들어갈 때 위치별로 한 번) — 실패하면 맑음
   const wxPreset = useMemo(() => PRESETS[new URLSearchParams(location.search).get('wx') ?? ''] ?? null, [])
@@ -288,6 +290,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
             <span className="dim-text">{t.map.hint}</span>
           </p>
 
+<InPanel slot={slot}>
           <div className="map-card">
             <p className="eyebrow">{t.globe.place}</p>
             <p className="map-card-place">{name}</p>
@@ -310,6 +313,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               </button>
             </div>
           </div>
+</InPanel>
 
           <ul className="map-legend" aria-label="Legend">
             <li>

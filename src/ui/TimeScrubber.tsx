@@ -14,9 +14,10 @@ import MoonGlyph from './MoonGlyph'
 
 const DAY = 86400e3
 const SPAN = 15 * DAY
-const SPEEDS = [1, 60, 3600, 86400]
+/** 마지막(30일/초)은 태양계 보기 전용 */
+const SPEEDS = [1, 60, 3600, 86400, 30 * 86400]
 
-export default function TimeScrubber({ className = '', autoplay = false }: { className?: string; autoplay?: boolean }) {
+export default function TimeScrubber({ className = '', autoplay = false, fast = false }: { className?: string; autoplay?: boolean; fast?: boolean }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -44,6 +45,14 @@ export default function TimeScrubber({ className = '', autoplay = false }: { cla
   const [speedIdx, setSpeedIdx] = useState(autoplay ? 3 : 2)
   const [playing, setPlaying] = useState(autoplay && !reduced)
   const touched = useRef(false)
+  // 태양계: 행성 공전이 보이게 30일/초로 재생, 나오면 1일/초로
+  const nSpeeds = fast ? SPEEDS.length : SPEEDS.length - 1
+  useEffect(() => {
+    if (fast) {
+      setSpeedIdx(SPEEDS.length - 1)
+      if (!reduced) setPlaying(true)
+    } else setSpeedIdx((i) => Math.min(i, SPEEDS.length - 2))
+  }, [fast, reduced])
   useEffect(() => {
     if (!autoplay) return
     return () => {
@@ -152,7 +161,7 @@ export default function TimeScrubber({ className = '', autoplay = false }: { cla
         className="scrub-speed"
         onClick={() => {
           touched.current = true
-          setSpeedIdx((i) => (i + 1) % SPEEDS.length)
+          setSpeedIdx((i) => (i + 1) % nSpeeds)
         }}
         aria-label={`${t.scrub.speedLabel}: ${t.scrub.speeds[speedIdx]}`}
       >

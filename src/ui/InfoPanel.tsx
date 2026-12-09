@@ -9,6 +9,7 @@ import { useApp } from '../store/app'
 import { DayTimeline, DistanceGauge, LibrationDial } from './graphics'
 import { useAlmanacNow, useMoonNow } from './hooks'
 import MoonGlyph from './MoonGlyph'
+import { PANEL_SLOT_ID } from './panelSlot'
 import type { ReactNode } from 'react'
 
 function Row({ label, children, accent }: { label: ReactNode; children: ReactNode; accent?: boolean }) {
@@ -86,6 +87,7 @@ export default function InfoPanel() {
       </header>
 
       <div className="panel-body">
+        <div id={PANEL_SLOT_ID} className="panel-slot" />
         {/* ── 지금 ── */}
         <Section title={t.panel.now} index={0} sci="phases">
           <dl>

@@ -183,7 +183,7 @@ const en: Dict = {
     now: 'Now',
     play: 'Play',
     pause: 'Pause',
-    speeds: ['Real time', '1 min/s', '1 hr/s', '1 day/s'],
+    speeds: ['Real time', '1 min/s', '1 hr/s', '1 day/s', '30 d/s'],
     speedLabel: 'Playback speed',
     offset: (d: number, h: number, sign: string) => (d ? `${sign}${d}d ${h}h` : `${sign}${h}h`),
     share: 'Share this sky',

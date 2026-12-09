@@ -186,7 +186,7 @@ const ko = {
     now: '지금',
     play: '재생',
     pause: '일시정지',
-    speeds: ['실시간', '1분/초', '1시간/초', '1일/초'],
+    speeds: ['실시간', '1분/초', '1시간/초', '1일/초', '30일/초'],
     speedLabel: '재생 속도',
     offset: (d: number, h: number, sign: string) => (d ? `${sign}${d}일 ${h}시간` : `${sign}${h}시간`),
     share: '이 하늘 공유',

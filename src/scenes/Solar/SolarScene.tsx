@@ -42,7 +42,8 @@ const MOON_R = 1737.4 / KM_PER_AU
 const BACK_DIST = 0.0035
 const BACK_WHEEL = 520
 /** 처음·끝 지구 곁 거리 (달 궤도 0.0026AU가 화면에 들어오게) */
-const NEAR_EARTH = 0.009
+/** 지구본 최대 거리(지구 반지름 16배 ≈ 10만 km)와 같은 곳에서 시작 → 끊김 없이 뒤로 빠짐 */
+const NEAR_EARTH = 0.0007
 
 const PLANET_COLOR: Record<PlanetKey, string> = {
   mercury: TOKENS.mare,
@@ -262,7 +263,7 @@ function World({ time, startDir, focus, labels, onBack, onPush, backId }: SolarS
   }, [Math.floor(minute / 1440 / 30)])
 
   /* ── 카메라: 지구 곁에서 시작 → 태양계 전체로 물러남. 초점 바꾸면 그쪽으로 ── */
-  const fly = useRef<{ t: number; dur: number; fromT: THREE.Vector3; fromD: number; toD: number; fromDir: THREE.Vector3; toDir: THREE.Vector3; done?: () => void } | null>(null)
+  const fly = useRef<{ t: number; dur: number; fromT: THREE.Vector3; fromD: number; toD: number; fromDir: THREE.Vector3; toDir: THREE.Vector3; done?: () => void; intro?: boolean } | null>(null)
   const followed = useRef<SolarFocus>('sun')
   const offset = useMemo(() => new THREE.Vector3(), [])
   const mounted = useRef(false)
@@ -276,7 +277,7 @@ function World({ time, startDir, focus, labels, onBack, onPush, backId }: SolarS
     const e = earth.clone().setY(0).normalize().negate() // 태양 건너편에서 → 지구가 화면 위쪽(스크러버에 안 가림)
     const toDir = e.multiplyScalar(Math.cos(1.0)).add(new THREE.Vector3(0, Math.sin(1.0), 0)).normalize()
     followed.current = 'sun'
-    fly.current = { t: 0, dur: 3.4, fromT: earth.clone(), fromD: NEAR_EARTH, toD: 3.9, fromDir: dir, toDir }
+    fly.current = { t: 0, dur: 5.2, fromT: earth.clone(), fromD: NEAR_EARTH, toD: 3.9, fromDir: dir, toDir, intro: true }
     mounted.current = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -341,11 +342,14 @@ function World({ time, startDir, focus, labels, onBack, onPush, backId }: SolarS
     if (F) {
       F.t = Math.min(1, F.t + dt / F.dur)
       const k = ease(F.t)
-      // 거리는 로그 보간(AU 단위로 10³배 넘게 변함), 초점은 앞부분에서 빨리 옮김
-      const d = Math.exp(THREE.MathUtils.lerp(Math.log(F.fromD), Math.log(F.toD), k))
-      const kt = ease(Math.min(1, F.t * 1.4))
+      // 진입: 지구를 바라본 채 곧장 뒤로 물러나고(처음부터 속도감 있게), 멀어진 뒤에야 시선이 태양 쪽으로 옮겨 감
+      const kd = F.intro ? 1 - (1 - F.t) ** 2.2 : k
+      const d = Math.exp(THREE.MathUtils.lerp(Math.log(F.fromD), Math.log(F.toD), kd))
+      const kt = F.intro ? ease(THREE.MathUtils.clamp((F.t - 0.4) / 0.6, 0, 1)) : ease(Math.min(1, F.t * 1.4))
+      // 진입 중엔 출발점이 '지금의 지구' (빠른 재생으로 지구가 움직여도 지구에서 물러나는 그림 유지)
+      if (F.intro) F.fromT.copy(pos.get('earth')!)
       c.target.lerpVectors(F.fromT, target, kt)
-      const dir = tmp.copy(F.fromDir).lerp(F.toDir, k).normalize()
+      const dir = tmp.copy(F.fromDir).lerp(F.toDir, F.intro ? ease(THREE.MathUtils.clamp((F.t - 0.25) / 0.75, 0, 1)) : k).normalize()
       camera.position.copy(c.target).addScaledVector(dir, d)
       if (F.t >= 1) {
         fly.current = null

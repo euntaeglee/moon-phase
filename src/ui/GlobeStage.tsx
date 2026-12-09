@@ -13,6 +13,7 @@ import type { SolarFocus } from '../scenes/Solar/SolarScene'
 import { angularDistance, getGlobeSky } from '../astro/globe'
 import TimeScrubber from './TimeScrubber'
 import LocationPicker, { choosePlace } from './LocationPicker'
+import { InPanel, usePanelSlot } from './panelSlot'
 import { PLACES } from '../data/places'
 
 export const loadGlobeScene = () => import('../scenes/Globe/GlobeScene')
@@ -70,6 +71,7 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
   const places = useMemo(() => ({ els: placeEls, key: lang }), [lang])
   const [flight, setFlight] = useState<GlobeFlight | null>(null)
   const [diving, setDiving] = useState(false)
+  const slot = usePanelSlot()
   const flightId = useRef(0)
   const touch = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
 
@@ -251,9 +253,13 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
         </div>
       )}
 
-      <LocationPicker onEnter={enter} />
+      {(!slot || (active && !solar && !diving)) && (
+        <InPanel slot={slot}>
+          <LocationPicker onEnter={enter} />
+        </InPanel>
+      )}
       {/* 지구본에서도 시간 이동 — 낮밤 경계·달 직하점이 함께 움직임 */}
-      {active && <TimeScrubber className="scrub-globe" autoplay />}
+      {active && <TimeScrubber className="scrub-globe" autoplay fast={!!solar} />}
 
       <ul className="globe-legend" aria-label="Legend">
         <li><i className="lg-pin" />{t.globe.legendPin}</li>
