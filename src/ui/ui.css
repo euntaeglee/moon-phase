@@ -886,3 +886,15 @@ dl { margin: 0; }
   background: none; border: 0; border-radius: 0; box-shadow: none;
   backdrop-filter: none; -webkit-backdrop-filter: none; animation: none;
 }
+
+/* 1인칭 마우스 잠금 중: 화면 가운데 조준점 */
+.fps-lock .map-stage::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%; background: var(--moon); box-shadow: 0 0 0 1px var(--ink-0); opacity: 0.8; pointer-events: none; z-index: 4;
+}
+/* 배경 없는 시간 바: 밝은 하늘 위에서도 읽히게 화면 아래쪽만 살짝 어둡게 */
+.map-stage .scrub::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  left: -28px; right: -28px; bottom: calc(-26px - var(--safe-b)); height: 110px;
+  background: linear-gradient(to top, color-mix(in srgb, var(--ink-0) 62%, transparent), transparent);
+}

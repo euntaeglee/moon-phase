@@ -1,6 +1,7 @@
 import * as A from 'astronomy-engine'
 import { describe, expect, it } from 'vitest'
 import {
+  moonAxesEcef,
   angularDistance,
   getGlobeSky,
   latLonToThree,
@@ -93,5 +94,18 @@ describe('moon orbit ring', () => {
     const dir = { lat: Math.asin(mid[2] / r) * 180 / Math.PI, lon: Math.atan2(mid[1], mid[0]) * 180 / Math.PI }
     expect(angularDistance(dir, sky.sublunar)).toBeLessThan(0.5)
     expect(r * EARTH_RADIUS_KM).toBeCloseTo(sky.moonDistanceKm, -2)
+  })
+})
+
+describe('moon tidal locking', () => {
+  it('keeps the near side (lon 0) facing Earth through an orbit', () => {
+    for (let d = 0; d < 28; d += 3.5) {
+      const date = new Date(Date.UTC(2026, 11, 1) + d * 86400e3)
+      const { X } = moonAxesEcef(date)
+      const m = getGlobeSky(date).moon
+      const n = Math.hypot(...m)
+      const toward = -(X[0] * m[0] + X[1] * m[1] + X[2] * m[2]) / n
+      expect(toward).toBeGreaterThan(0.97) // 칭동 ±8° 이내
+    }
   })
 })

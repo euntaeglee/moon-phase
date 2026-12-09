@@ -11,7 +11,7 @@ import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonOrbitEqd, gastRad, globeToThree, threeToGlobe, threeToLatLon } from '../../astro/globe'
+import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonAxesEcef, moonOrbitEqd, gastRad, globeToThree, threeToGlobe, threeToLatLon } from '../../astro/globe'
 import type { Vec3 } from '../../astro/moon'
 import {
   atmosphereFrag,
@@ -105,11 +105,11 @@ function useSky(time: number) {
   // 달·해·궤도를 관성 좌표 그대로 그 지구 위에 놓는다 → 달이 라인을 따라 공전
   const spin0 = useRef(spin)
   if (live) spin0.current = spin
-  return { sky, orbit, spin, spin0: spin0.current, live }
+  return { sky, orbit, spin, spin0: spin0.current, live, skyTime: key }
 }
 
 /* ───────── 바다 + 격자 ───────── */
-function Ocean({ sun, onPick }: { sun: THREE.Vector3; onPick: (lat: number, lon: number) => void }) {
+function Ocean({ sun, onPick, rot = 0 }: { sun: THREE.Vector3; onPick: (lat: number, lon: number) => void; rot?: number }) {
   const uniforms = useMemo(
     () => ({
       uSun: { value: new THREE.Vector3() },
@@ -128,7 +128,7 @@ function Ocean({ sun, onPick }: { sun: THREE.Vector3; onPick: (lat: number, lon:
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return // 드래그였으면 무시
     e.stopPropagation()
-    const p = e.point.clone().normalize()
+    const p = e.point.clone().normalize().applyAxisAngle(Y_AXIS, -rot)
     const ll = threeToLatLon([p.x, p.y, p.z])
     onPick(ll.lat, ll.lon)
   }
@@ -250,13 +250,38 @@ function Glow({ position, size, color, intensity, falloff = 2.2 }: { position: T
 }
 
 /* ───────── 달 + 궤도 ───────── */
-function Moon({ pos, sun }: { pos: THREE.Vector3; sun: THREE.Vector3 }) {
-  const uniforms = useMemo(() => ({ uSun: { value: new THREE.Vector3() }, uMoon: { value: C(TOKENS.moon) }, uInk1: { value: C(TOKENS.ink1) } }), [])
+const MOON_TEX = 'assets/moon/lroc-1k.webp'
+/** 달: 실제 지도 + 몸체 축(동주기 자전·칭동)대로 돌림 → 공전하는 동안 늘 같은 면이 지구를 봄 */
+function Moon({ pos, sun, basis }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4 }) {
+  const uniforms = useMemo(
+    () => ({ uSun: { value: new THREE.Vector3() }, uMoon: { value: C(TOKENS.moon) }, uInk1: { value: C(TOKENS.ink1) }, uMap: { value: null as THREE.Texture | null }, uHasMap: { value: 0 } }),
+    [],
+  )
   uniforms.uSun.value.copy(sun)
+  useEffect(() => {
+    let live = true
+    new THREE.TextureLoader().load(
+      `${import.meta.env.BASE_URL}${MOON_TEX}`,
+      (tx) => {
+        if (!live) return tx.dispose()
+        tx.colorSpace = THREE.SRGBColorSpace
+        tx.anisotropy = 4
+        uniforms.uMap.value = tx
+        uniforms.uHasMap.value = 1
+      },
+      undefined,
+      () => {},
+    )
+    return () => {
+      live = false
+      uniforms.uMap.value?.dispose()
+    }
+  }, [uniforms])
+  const q = useMemo(() => new THREE.Quaternion().setFromRotationMatrix(basis), [basis])
   return (
     <group position={pos}>
-      <mesh raycast={() => null}>
-        <sphereGeometry args={[MOON_R, 48, 32]} />
+      <mesh raycast={() => null} quaternion={q}>
+        <sphereGeometry args={[MOON_R, 64, 40]} />
         <shaderMaterial vertexShader={moonVert} fragmentShader={moonFrag} uniforms={uniforms} />
       </mesh>
       <Glow position={new THREE.Vector3()} size={MOON_R * 9} color={TOKENS.halo} intensity={0.35} falloff={3} />
@@ -359,7 +384,8 @@ type Rect = [number, number, number, number]
 const PAD = 6
 const overlaps = (a: Rect, b: Rect) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
 
-function PlaceLabels({ els, sizeKey, pin, pinEl }: { els: RefObject<(HTMLElement | null)[]>; sizeKey: string; pin: THREE.Vector3; pinEl: RefObject<HTMLElement | null> }) {
+function PlaceLabels({ els, sizeKey, pin, pinEl, rot = 0 }: { els: RefObject<(HTMLElement | null)[]>; sizeKey: string; pin: THREE.Vector3; pinEl: RefObject<HTMLElement | null>; rot?: number }) {
+  const pw = useMemo(() => new THREE.Vector3(), [])
   const { camera, size } = useThree()
   const sizes = useRef<Map<HTMLElement, [number, number]>>(new Map())
   useEffect(() => sizes.current.clear(), [sizeKey])
@@ -397,9 +423,10 @@ function PlaceLabels({ els, sizeKey, pin, pinEl }: { els: RefObject<(HTMLElement
       const el = list[i]
       if (!el) continue
       const p = PLACES[i]
-      const facing = camDir.dot(PLACE_POS[i])
+      pw.copy(PLACE_POS[i]).applyAxisAngle(Y_AXIS, rot)
+      const facing = camDir.dot(pw)
       let vis = p.tier <= maxTier ? THREE.MathUtils.smoothstep(facing, 0.3, 0.55) : 0
-      const [x, y] = toScreen(PLACE_POS[i])
+      const [x, y] = toScreen(pw)
       if (vis > 0) {
         const [w, h] = measure(el)
         const r: Rect = p.kind === 'city' ? [x - 4, y - h / 2 - PAD, x + 8 + w + PAD, y + h / 2 + PAD] : [x - w / 2 - PAD, y - h / 2 - PAD, x + w / 2 + PAD, y + h / 2 + PAD]
@@ -431,6 +458,8 @@ function SubpointMarker({ normal, color, dashed }: { normal: THREE.Vector3; colo
 /* ───────── 카메라: 위치가 바뀌면 그 위로 부드럽게 이동 · 지도 진입/복귀 비행 ───────── */
 interface RigProps {
   target: THREE.Vector3
+  /** 지구 자전 표시각 (지역 → 화면 좌표) */
+  rot?: number
   reducedMotion?: boolean
   flight?: GlobeFlight | null
   onFlightDone?: () => void
@@ -456,8 +485,14 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear, onOut, onFar }: RigProps) {
+function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlightDone, onDive, onNear, onOut, onFar }: RigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
+  // 지구가 자전하므로 핀의 화면상 위치 = 지역 좌표를 자전각만큼 돌린 것 (리스너 클로저에서도 최신값을 쓰게 ref)
+  const targetW = useRef(new THREE.Vector3())
+  targetW.current.copy(targetLocal).applyAxisAngle(Y_AXIS, rot)
+  const rotRef = useRef(rot)
+  rotRef.current = rot
+  const target = targetW.current
   const { camera, size, gl } = useThree()
   // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
   const startDist = CAM_DIST * Math.max(1, 0.9 / (size.width / size.height))
@@ -484,7 +519,7 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       return
     }
     anim.current = { from: camera.position.clone(), to, t: 0, dur: 1.6, ease: easeInOutCubic }
-  }, [target, camera, reducedMotion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [targetLocal, camera, reducedMotion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 위치 변경 효과 다음에 선언 → 같은 커밋이면 비행이 이긴다
   useEffect(() => {
@@ -542,14 +577,14 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
     const pinScreen = target.clone().normalize().project(camera)
     const pinFacing = target.clone().normalize().dot(camera.position.clone().normalize()) > 0.2
     if (pinFacing && Math.abs(pinScreen.x) < 0.98 && Math.abs(pinScreen.y) < 0.98) {
-      const ll = threeToLatLon(target.clone().normalize().toArray() as Vec3)
+      const ll = threeToLatLon(targetLocal.clone().normalize().toArray() as Vec3)
       onDive(ll.lat, ll.lon)
       return
     }
     const ray = new THREE.Raycaster()
     ray.setFromCamera(new THREE.Vector2(0, 0), camera)
     const hit = ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), 1), tmp)
-    const ll = threeToLatLon((hit ?? tmp.copy(camera.position)).normalize().toArray() as Vec3)
+    const ll = threeToLatLon((hit ?? tmp.copy(camera.position)).normalize().applyAxisAngle(Y_AXIS, -rotRef.current).toArray() as Vec3)
     onDive(ll.lat, ll.lon)
   }
   useEffect(() => {
@@ -741,7 +776,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
 }
 
 function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
-  const { sky, orbit, spin, spin0 } = useSky(time)
+  const { sky, orbit, spin, spin0, skyTime } = useSky(time)
   // ECEF(지금 자전) → 지구 고정 표시 좌표: Y축으로 (spin0 − spin) 회전
   const fix = spin0 - spin
   const fixV = (v: THREE.Vector3) => v.applyAxisAngle(Y_AXIS, fix)
@@ -755,34 +790,46 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
   }, [])
 
   const k = ORBIT_R / MEAN_MOON_R
-  const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
+  // 지구 고정 좌표(지역) 기준 해 방향 — 지구 셰이더는 지역 법선을 씀
+  const sunLocal = useMemo(() => v3(globeToThree(sky.sun)), [sky])
+  const sun = useMemo(() => fixV(sunLocal.clone()), [sunLocal, fix])
   const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
-  const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
-  const subSolar = useMemo(() => fixV(v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon))), [sky, fix])
+  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
+  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
+  // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
+  const moonBasis = useMemo(() => {
+    const ax = moonAxesEcef(new Date(skyTime))
+    const f = (v: Vec3) => fixV(v3(globeToThree(v)))
+    return new THREE.Matrix4().makeBasis(f(ax.X), f(ax.P), f(ax.Y).negate())
+  }, [skyTime, fix])
+  const pinW = useMemo(() => pinN.clone().applyAxisAngle(Y_AXIS, fix), [pinN, fix])
 
   return (
     <>
       <Stars />
-      <Ocean sun={sun} onPick={onPick} />
-      {mask && <Land mask={mask} sun={sun} />}
-      <Atmosphere sun={sun} />
+      {/* 지구(자전): 지구에 붙은 것은 모두 이 그룹 안 — 시간을 돌리면 지구가 돌고, 달은 고리를 따라 공전 */}
+      <group rotation-y={fix}>
+        <Ocean sun={sunLocal} onPick={onPick} rot={fix} />
+        {mask && <Land mask={mask} sun={sunLocal} />}
+        <Atmosphere sun={sunLocal} />
+        <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
+        <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
+        <Pin normal={pinN} reducedMotion={reducedMotion} />
+      </group>
       <group rotation-y={spin0}>
         <Orbit points={orbitPts} />
       </group>
-      <Moon pos={moonPos} sun={sun} />
-      <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
-      <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
-      <Pin normal={pinN} reducedMotion={reducedMotion} />
-      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
+      <Moon pos={moonPos} sun={sun} basis={moonBasis} />
+      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinW} pinEl={labels.pin} rot={fix} />}
       <LabelTracker
         items={[
-          { el: labels.pin, pos: pinN, surface: true },
+          { el: labels.pin, pos: pinW, surface: true },
           { el: labels.moon, pos: moonPos },
         ]}
       />
-      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig target={pinN} rot={fix} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && <Ready onReady={onReady} />}
     </>

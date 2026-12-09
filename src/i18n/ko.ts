@@ -147,7 +147,7 @@ const ko = {
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
-    hint: '드래그해서 둘러보기 · WASD·방향키로 걷기 (Shift 달리기) · 스크롤로 망원 줌',
+    hint: '클릭하면 마우스로 둘러보기 (Esc 해제) · WASD·방향키로 걷기 (Shift 달리기) · 스크롤로 망원 줌',
     hintTouch: '드래그해서 둘러보기 · 두 손가락으로 망원 줌',
     emphasis: '강조 2.5×',
     realSize: '실제 크기',
@@ -186,7 +186,7 @@ const ko = {
     now: '지금',
     play: '재생',
     pause: '일시정지',
-    speeds: ['실시간', '1분/초', '1시간/초', '1일/초', '30일/초'],
+    speeds: ['실시간', '1분/초', '1시간/초', '6시간/초', '1일/초', '30일/초'],
     speedLabel: '재생 속도',
     offset: (d: number, h: number, sign: string) => (d ? `${sign}${d}일 ${h}시간` : `${sign}${h}시간`),
     share: '이 하늘 공유',

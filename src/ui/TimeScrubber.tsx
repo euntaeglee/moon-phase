@@ -15,7 +15,7 @@ import MoonGlyph from './MoonGlyph'
 const DAY = 86400e3
 const SPAN = 15 * DAY
 /** 마지막(30일/초)은 태양계 보기 전용 */
-const SPEEDS = [1, 60, 3600, 86400, 30 * 86400]
+const SPEEDS = [1, 60, 3600, 6 * 3600, 86400, 30 * 86400]
 
 export default function TimeScrubber({ className = '', autoplay = false, fast = false }: { className?: string; autoplay?: boolean; fast?: boolean }) {
   const t = useT()
@@ -40,7 +40,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
   const quarters = useMemo(() => quartersBetween(new Date(start), new Date(end)), [start, end])
 
   /* ── 재생 ── */
-  // 자동 재생(지구본): 1일=1초로 달이 궤도를 도는 게 보이게. 사용자가 건드리지 않고 떠나면 실시간으로 되돌림
+  // 자동 재생(지구본): 6시간=1초 — 지구 자전(4초에 한 바퀴)과 달 공전(약 2분)이 함께 보이게. 사용자가 건드리지 않고 떠나면 실시간으로 되돌림
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const [speedIdx, setSpeedIdx] = useState(autoplay ? 3 : 2)
   const [playing, setPlaying] = useState(autoplay && !reduced)
@@ -51,7 +51,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     if (fast) {
       setSpeedIdx(SPEEDS.length - 1)
       if (!reduced) setPlaying(true)
-    } else setSpeedIdx((i) => Math.min(i, SPEEDS.length - 2))
+    } else setSpeedIdx((i) => (i === SPEEDS.length - 1 ? 3 : i))
   }, [fast, reduced])
   useEffect(() => {
     if (!autoplay) return

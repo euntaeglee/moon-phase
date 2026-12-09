@@ -144,7 +144,7 @@ const en: Dict = {
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
-    hint: 'Drag to look around · WASD / arrow keys to walk (Shift to run) · scroll to zoom',
+    hint: 'Click to look with the mouse (Esc to release) · WASD / arrow keys to walk (Shift to run) · scroll to zoom',
     hintTouch: 'Drag to look around · pinch for telescope zoom',
     emphasis: 'Enhanced 2.5×',
     realSize: 'True size',
@@ -183,7 +183,7 @@ const en: Dict = {
     now: 'Now',
     play: 'Play',
     pause: 'Pause',
-    speeds: ['Real time', '1 min/s', '1 hr/s', '1 day/s', '30 d/s'],
+    speeds: ['Real time', '1 min/s', '1 hr/s', '6 hr/s', '1 day/s', '30 d/s'],
     speedLabel: 'Playback speed',
     offset: (d: number, h: number, sign: string) => (d ? `${sign}${d}d ${h}h` : `${sign}${h}h`),
     share: 'Share this sky',

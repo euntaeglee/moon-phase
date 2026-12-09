@@ -10,6 +10,7 @@
  */
 import * as A from 'astronomy-engine'
 import type { Vec3 } from './moon'
+import { moonAxesEqj } from './sky'
 
 export const EARTH_RADIUS_KM = 6371.0088
 
@@ -150,4 +151,16 @@ export function angularDistance(a: GeoPoint, b: GeoPoint): number {
   const u = latLonToEcef(a.lat, a.lon)
   const v = latLonToEcef(b.lat, b.lon)
   return Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]))) / DEG
+}
+
+/**
+ * 달 몸체 축(ECEF): X = 경도 0°(앞면 한가운데), Y = 동경 90°, P = 북극.
+ * 동주기 자전 — X는 늘 지구 쪽을 향한다(칭동만큼 흔들림). 지구본 위 달을 돌려 앞면이 지구를 보게.
+ */
+export function moonAxesEcef(date: Date): { X: Vec3; Y: Vec3; P: Vec3 } {
+  const time = A.MakeTime(date)
+  const rot = A.Rotation_EQJ_EQD(time)
+  const { X, Y, P } = moonAxesEqj(date)
+  const f = (v: Vec3) => eqdToEcef(A.RotateVector(rot, new A.Vector(v[0], v[1], v[2], time)), time)
+  return { X: f(X), Y: f(Y), P: f(P) }
 }

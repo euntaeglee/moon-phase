@@ -246,37 +246,33 @@ export const atmosphereFrag = /* glsl */ `
 export const moonVert = /* glsl */ `
   varying vec3 vN;
   varying vec3 vP;
+  varying vec2 vUv;
   void main() {
     vN = normalize(mat3(modelMatrix) * normal);
     vP = position;
+    vUv = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
 
+/** 지구본의 달: LROC 지도(있으면) — 메시가 동주기 자전으로 돌아 늘 앞면이 지구를 향함 */
 export const moonFrag = /* glsl */ `
   uniform vec3 uSun;
   uniform vec3 uMoon;
   uniform vec3 uInk1;
+  uniform sampler2D uMap;
+  uniform float uHasMap;
   varying vec3 vN;
   varying vec3 vP;
-
-  float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-  float noise(vec3 p) {
-    vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    float n000 = hash(i), n100 = hash(i + vec3(1,0,0)), n010 = hash(i + vec3(0,1,0)), n110 = hash(i + vec3(1,1,0));
-    float n001 = hash(i + vec3(0,0,1)), n101 = hash(i + vec3(1,0,1)), n011 = hash(i + vec3(0,1,1)), n111 = hash(i + vec3(1,1,1));
-    return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y), mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
-  }
-
+  varying vec2 vUv;
   void main() {
     vec3 n = normalize(vN);
     float d = dot(n, uSun);
     float lit = smoothstep(-0.03, 0.08, d) * (0.35 + 0.65 * max(d, 0.0));
-    // 바다(maria) 느낌의 저주파 얼룩
-    vec3 q = normalize(vP) * 2.2;
-    float m = noise(q) * 0.6 + noise(q * 2.3) * 0.4;
-    float maria = smoothstep(0.45, 0.72, m);
-    vec3 surf = uMoon * (1.0 - maria * 0.28);
+    vec3 alb = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.62);
+    // 토큰 달빛 색으로 물들이고 대비를 살짝 키움 (바다가 또렷하게)
+    float g = dot(alb, vec3(0.333));
+    vec3 surf = uMoon * clamp(0.25 + 1.25 * g, 0.0, 1.3);
     vec3 col = mix(uInk1 * 1.4, surf, lit);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>

@@ -958,8 +958,39 @@ function Rig(props: RigProps) {
     let pinch = 0
     let lastT = 0
     const radPerPx = () => ((cam.fov * Math.PI) / 180) / Math.max(el.clientHeight, 1)
+    // FPS 시선: 마우스(데스크톱)로 화면을 누르면 포인터 잠금 → 마우스를 움직이기만 해도 시선이 돎. Esc로 해제
+    const locked = () => document.pointerLockElement === el
+    const lockMove = (e: MouseEvent) => {
+      if (!locked()) return
+      const k = (0.0024 * cam.fov) / END_FOV
+      L.anim = null
+      L.vy = L.vp = 0
+      L.yaw += e.movementX * k
+      L.pitch = THREE.MathUtils.clamp(L.pitch - e.movementY * k, PITCH_MIN, PITCH_MAX)
+    }
+    const lockChange = () => {
+      el.style.cursor = locked() ? 'none' : 'grab'
+      document.body.classList.toggle('fps-lock', locked())
+    }
+    document.addEventListener('mousemove', lockMove)
+    document.addEventListener('pointerlockchange', lockChange)
     const down = (e: PointerEvent) => {
-      el.setPointerCapture(e.pointerId)
+      if (locked()) return
+      if (e.pointerType === 'mouse' && e.button === 0 && el.requestPointerLock) {
+        touch()
+        stopGyro()
+        try {
+          const r = el.requestPointerLock() as unknown as Promise<void> | undefined
+          r?.catch?.(() => {})
+        } catch {
+          /* 지원 안 함 → 드래그로 */
+        }
+      }
+      try {
+        el.setPointerCapture(e.pointerId)
+      } catch {
+        /* 잠금 직후엔 캡처 불가 — 무시 */
+      }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
       L.anim = null
       L.vy = L.vp = 0
@@ -974,6 +1005,7 @@ function Rig(props: RigProps) {
       touch()
     }
     const move = (e: PointerEvent) => {
+      if (locked()) return
       const p = pts.get(e.pointerId)
       if (!p) return
       const dx = e.clientX - p.x
@@ -1050,6 +1082,10 @@ function Rig(props: RigProps) {
     window.addEventListener('keyup', keyUp)
     window.addEventListener('blur', blur)
     return () => {
+      document.removeEventListener('mousemove', lockMove)
+      document.removeEventListener('pointerlockchange', lockChange)
+      if (locked()) document.exitPointerLock()
+      document.body.classList.remove('fps-lock')
       window.removeEventListener('keyup', keyUp)
       window.removeEventListener('blur', blur)
       walk.current.keys.clear()
