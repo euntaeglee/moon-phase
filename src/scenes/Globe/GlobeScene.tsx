@@ -87,17 +87,24 @@ const FLY_OUT_FROM = 1.3
 const v3 = (v: Vec3, s = 1) => new THREE.Vector3(v[0] * s, v[1] * s, v[2] * s)
 
 const SIDEREAL_MS = 27.321661 * 86_400_000
+const Y_AXIS = new THREE.Vector3(0, 1, 0)
 
 function useSky(time: number) {
   // 초 단위로 충분 (store.now 가 1초 틱)
-  const sec = Math.floor(time / 1000)
-  const sky = useMemo(() => getGlobeSky(new Date(sec * 1000)), [sec])
+  // 재생 중엔 매 프레임 (1일/초면 달이 초당 13°씩 움직임) — 실시간일 땐 초 단위
+  const live = Math.abs(time - Date.now()) < 3000
+  const key = live ? Math.floor(time / 1000) * 1000 : time
+  const sky = useMemo(() => getGlobeSky(new Date(key)), [key])
   // 궤도 고리는 관성(EQD) 좌표로 항성월 단위 창마다 한 번만 계산(점선 무늬가 튀지 않게),
   // 지구 자전(항성시)은 매 프레임 회전으로 — 시간 재생 중에도 끊김 없이
   const month = Math.floor(time / SIDEREAL_MS)
   const orbit = useMemo(() => moonOrbitEqd(new Date(month * SIDEREAL_MS), 192, 0), [month])
   const spin = -gastRad(new Date(time))
-  return { sky, orbit, spin }
+  // 지구 고정 시점: 실시간이면 실제 자전, 시간을 돌리면 지구는 멈춰 두고(그 순간의 자전각 spin0)
+  // 달·해·궤도를 관성 좌표 그대로 그 지구 위에 놓는다 → 달이 라인을 따라 공전
+  const spin0 = useRef(spin)
+  if (live) spin0.current = spin
+  return { sky, orbit, spin, spin0: spin0.current, live }
 }
 
 /* ───────── 바다 + 격자 ───────── */
@@ -448,7 +455,7 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear, spin, onOut, onFar }: RigProps) {
+function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear, onOut, onFar }: RigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
   const { camera, size, gl } = useThree()
   // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
@@ -591,9 +598,6 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl, camera])
 
-  // 관성 시점: 시간이 흐르면(재생·스크럽) 카메라를 지구 자전축으로 −자전만큼 돌림 → 달은 고리를 따라 돌고 지구가 돈다
-  const lastSpin = useRef(spin)
-  const Y = useMemo(() => new THREE.Vector3(0, 1, 0), [])
   useFrame((_, dt) => {
     const O = pull.current
     if (performance.now() - O.t > 500) O.v = Math.max(0, O.v - dt * 600)
@@ -602,12 +606,6 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       O.far = far
       onFar?.(far, Math.min(1, O.v / OUT_WHEEL))
     }
-    let d = spin - lastSpin.current
-    lastSpin.current = spin
-    d -= Math.PI * 2 * Math.round(d / (Math.PI * 2))
-    if (!d || anim.current || diving.current) return
-    camera.position.applyAxisAngle(Y, d)
-    controls.current?.update()
   })
 
   useFrame((_, dt) => {
@@ -702,7 +700,10 @@ function Ready({ onReady }: { onReady?: () => void }) {
 }
 
 function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
-  const { sky, orbit, spin } = useSky(time)
+  const { sky, orbit, spin, spin0 } = useSky(time)
+  // ECEF(지금 자전) → 지구 고정 표시 좌표: Y축으로 (spin0 − spin) 회전
+  const fix = spin0 - spin
+  const fixV = (v: THREE.Vector3) => v.applyAxisAngle(Y_AXIS, fix)
   const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -713,12 +714,12 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
   }, [])
 
   const k = ORBIT_R / MEAN_MOON_R
-  const sun = useMemo(() => v3(globeToThree(sky.sun)), [sky])
-  const moonPos = useMemo(() => v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k), [sky, k])
+  const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
+  const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
-  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
-  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
+  const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
+  const subSolar = useMemo(() => fixV(v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon))), [sky, fix])
 
   return (
     <>
@@ -726,7 +727,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       <Ocean sun={sun} onPick={onPick} />
       {mask && <Land mask={mask} sun={sun} />}
       <Atmosphere sun={sun} />
-      <group rotation-y={spin}>
+      <group rotation-y={spin0}>
         <Orbit points={orbitPts} />
       </group>
       <Moon pos={moonPos} sun={sun} />

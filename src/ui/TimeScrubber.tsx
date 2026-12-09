@@ -16,7 +16,7 @@ const DAY = 86400e3
 const SPAN = 15 * DAY
 const SPEEDS = [1, 60, 3600, 86400]
 
-export default function TimeScrubber({ className = '' }: { className?: string }) {
+export default function TimeScrubber({ className = '', autoplay = false }: { className?: string; autoplay?: boolean }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -39,8 +39,17 @@ export default function TimeScrubber({ className = '' }: { className?: string })
   const quarters = useMemo(() => quartersBetween(new Date(start), new Date(end)), [start, end])
 
   /* ── 재생 ── */
-  const [speedIdx, setSpeedIdx] = useState(2)
-  const [playing, setPlaying] = useState(false)
+  // 자동 재생(지구본): 1일=1초로 달이 궤도를 도는 게 보이게. 사용자가 건드리지 않고 떠나면 실시간으로 되돌림
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [speedIdx, setSpeedIdx] = useState(autoplay ? 3 : 2)
+  const [playing, setPlaying] = useState(autoplay && !reduced)
+  const touched = useRef(false)
+  useEffect(() => {
+    if (!autoplay) return
+    return () => {
+      if (!touched.current) useApp.getState().setFixedTime(null)
+    }
+  }, [autoplay])
   const raf = useRef(0)
   useEffect(() => {
     if (!playing) return
@@ -50,11 +59,8 @@ export default function TimeScrubber({ className = '' }: { className?: string })
       last = ts
       const cur = useApp.getState().fixedTime ?? Date.now()
       const next = cur + dt * 1000 * SPEEDS[speedIdx]
-      if (next >= end) {
-        setFixedTime(end)
-        setPlaying(false)
-        return
-      }
+      // 창 끝에 닿으면 창을 옮겨 계속 재생
+      if (next >= end) setBase(Math.floor(next / 3600e3) * 3600e3)
       setFixedTime(next)
       raf.current = requestAnimationFrame(step)
     }
@@ -74,6 +80,7 @@ export default function TimeScrubber({ className = '' }: { className?: string })
   )
   const dragging = useRef(false)
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    touched.current = true
     dragging.current = true
     e.currentTarget.setPointerCapture(e.pointerId)
     setPlaying(false)
@@ -98,6 +105,7 @@ export default function TimeScrubber({ className = '' }: { className?: string })
   }
 
   const toNow = () => {
+    touched.current = true
     setPlaying(false)
     setFixedTime(null)
   }
@@ -127,41 +135,36 @@ export default function TimeScrubber({ className = '' }: { className?: string })
 
   return (
     <div className={`scrub ${className}`} aria-label={t.scrub.label}>
-      <div className="scrub-head">
-        <div className="scrub-play">
-          <button className="icon-btn scrub-btn" onClick={() => setPlaying((p) => !p)} aria-label={playing ? t.scrub.pause : t.scrub.play} aria-pressed={playing}>
-            <svg viewBox="0 0 16 16" aria-hidden>
-              {playing ? <path d="M5 3v10M11 3v10" /> : <path d="M5 3l8 5-8 5z" />}
-            </svg>
-          </button>
-          <div className="seg seg-sm" role="group" aria-label={t.scrub.speedLabel}>
-            {t.scrub.speeds.map((s, i) => (
-              <button key={s} aria-pressed={speedIdx === i} onClick={() => setSpeedIdx(i)}>
-                {s}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="scrub-read" aria-live="polite">
-          <span className="scrub-date">{fmtShortDate(d, lang, place.tz)}</span>
-          <span className="scrub-time">{fmtTime(d, lang, place.tz)}</span>
-          <span className={`scrub-offset${live ? ' is-live' : ''}`}>
-            {live && <i aria-hidden />}
-            {offsetText}
-          </span>
-        </p>
-        <div className="scrub-actions">
-          <button className="btn-ghost scrub-now" onClick={toNow} disabled={live}>
-            {t.scrub.now}
-          </button>
-          <button className="btn-ghost scrub-share" onClick={share}>
-            <svg viewBox="0 0 16 16" aria-hidden>
-              <path d="M8 2v8M5 5l3-3 3 3M3 9v4h10V9" />
-            </svg>
-            <span>{copied ? t.scrub.copied : t.scrub.share}</span>
-          </button>
-        </div>
-      </div>
+      <button
+        className="icon-btn scrub-btn"
+        onClick={() => {
+          touched.current = true
+          setPlaying((p) => !p)
+        }}
+        aria-label={playing ? t.scrub.pause : t.scrub.play}
+        aria-pressed={playing}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden>
+          {playing ? <path d="M5 3v10M11 3v10" /> : <path d="M5 3l8 5-8 5z" />}
+        </svg>
+      </button>
+      <button
+        className="scrub-speed"
+        onClick={() => {
+          touched.current = true
+          setSpeedIdx((i) => (i + 1) % SPEEDS.length)
+        }}
+        aria-label={`${t.scrub.speedLabel}: ${t.scrub.speeds[speedIdx]}`}
+      >
+        {t.scrub.speeds[speedIdx]}
+      </button>
+      <p className="scrub-read" aria-live="polite">
+        <span className="scrub-time">
+          {live && <i aria-hidden />}
+          {fmtTime(d, lang, place.tz)}
+        </span>
+        <span className="scrub-date">{live ? offsetText : fmtShortDate(d, lang, place.tz)}</span>
+      </p>
 
       <div
         ref={track}
@@ -182,23 +185,29 @@ export default function TimeScrubber({ className = '' }: { className?: string })
         <div className="scrub-days" aria-hidden>
           {days.map((p) => (
             <span key={p.date.getTime()} className="scrub-day" style={{ left: pct(p.date.getTime()) }}>
-              <MoonGlyph size={11} illumination={p.illumination} waxing={p.waxing} />
+              <MoonGlyph size={9} illumination={p.illumination} waxing={p.waxing} />
             </span>
           ))}
         </div>
         <div className="scrub-rail" aria-hidden>
           <i className="scrub-now-tick" style={{ left: pct(base) }} />
           {quarters.map((q) => (
-            <span key={q.date.getTime()} className={`scrub-q scrub-q-${q.phase}`} style={{ left: pct(q.date.getTime()) }}>
-              <b>{t.quarter[q.phase]}</b>
-              <small>{fmtShortDate(q.date, lang, place.tz)}</small>
-            </span>
+            <span key={q.date.getTime()} className={`scrub-q scrub-q-${q.phase}`} style={{ left: pct(q.date.getTime()) }} title={`${t.quarter[q.phase]} ${fmtShortDate(q.date, lang, place.tz)}`} />
           ))}
         </div>
         <div className="scrub-handle" style={{ left: `${(frac * 100).toFixed(3)}%` }} aria-hidden>
           <i />
         </div>
       </div>
+
+      <button className="btn-ghost scrub-now" onClick={toNow} disabled={live}>
+        {t.scrub.now}
+      </button>
+      <button className="icon-btn scrub-btn scrub-share" onClick={share} aria-label={copied ? t.scrub.copied : t.scrub.share} title={copied ? t.scrub.copied : t.scrub.share}>
+        <svg viewBox="0 0 16 16" aria-hidden>
+          {copied ? <path d="M3.5 8.5l3 3 6-7" /> : <path d="M8 2v8M5 5l3-3 3 3M3 9v4h10V9" />}
+        </svg>
+      </button>
     </div>
   )
 }
