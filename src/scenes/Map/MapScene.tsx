@@ -1292,7 +1292,7 @@ export default function MapScene(props: MapSceneProps) {
       frameloop={props.mode === 'hidden' ? 'never' : 'always'}
       dpr={dpr}
       camera={{ fov: 45, near: 1, far: 120000, position: [0, TOP_H, TOP_H * 0.32] }}
-      gl={{ antialias: true, powerPreference: 'high-performance' }}
+      gl={{ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: true }}
     >
       {monitor}
       <World {...props} />

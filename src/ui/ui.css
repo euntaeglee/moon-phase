@@ -825,7 +825,7 @@ dl { margin: 0; }
 .ground-hud .ground-hint { top: 58px; }
 
 /* 지구본 타임 스크러버 — 위치 카드와 범례 사이 */
-.scrub-globe { left: 376px; right: 230px; bottom: calc(28px + var(--safe-b)); z-index: 3; animation: rise 0.6s 0.5s var(--ease) both; }
+.scrub-globe { left: 376px; right: 24px; bottom: calc(28px + var(--safe-b)); z-index: 3; animation: rise 0.6s 0.5s var(--ease) both; }
 .globe-stage-diving .scrub-globe { pointer-events: none; animation: fade-out 0.35s var(--ease) forwards; }
 @media (max-width: 1180px) and (min-width: 861px) {
   .scrub-globe { left: 376px; right: 24px; }
@@ -852,3 +852,41 @@ dl { margin: 0; }
 .globe-stage-diving .globe-near { opacity: 0; }
 @media (min-width: 861px) { .globe-near { margin-left: 3.5vw; } }
 .map-near { margin-left: 0 !important; transform: translate(-50%, 40px); }
+
+/* 지구본 → 태양계 */
+.globe-far { top: auto; bottom: calc(200px + var(--safe-b)); transform: translateX(-50%); }
+.solar-canvas { position: absolute !important; inset: 0; z-index: 2; touch-action: none; animation: fade-in 0.9s var(--ease) both; background: var(--ink-0); }
+.globe-stage-solar .globe-labels,
+.globe-stage-solar .globe-hint,
+.globe-stage-solar .globe-legend,
+.globe-stage-solar .globe-far,
+.globe-stage-solar .globe-near:not(.solar-near),
+.globe-stage-solar .picker { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.4s var(--ease), visibility 0s 0.4s; }
+.solar-hud { position: absolute; inset: 0; z-index: 3; pointer-events: none; animation: fade-in 0.8s 0.4s var(--ease) both; }
+.solar-labels { position: absolute; inset: 0; overflow: hidden; }
+.solar-label {
+  position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer;
+  display: flex; align-items: center; gap: 7px; padding: 0; margin: -4px 0 0 -4px;
+  background: none; border: 0; color: var(--moon-dim); font: 11px/1 var(--font-body); letter-spacing: 0.02em; white-space: nowrap;
+  transition: color 0.3s var(--ease);
+}
+.solar-label i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.6; flex: none; }
+.solar-label span { transform: translateY(-9px); text-shadow: 0 1px 6px var(--ink-0); }
+.solar-label:hover, .solar-label.is-focus, .solar-label-earth { color: var(--halo); }
+.solar-label-sun { color: var(--halo); }
+.solar-label-moon { pointer-events: none; }
+.solar-head { position: absolute; left: 28px; top: 24px; display: grid; gap: 8px; justify-items: start; pointer-events: auto; max-width: 320px; }
+.solar-head .eyebrow { margin: 0; }
+.solar-hint { margin: 0; font: 12px/1.5 var(--font-body); color: var(--moon-dim); }
+.solar-back { margin-top: 4px; }
+.solar-note { position: absolute; left: 28px; bottom: calc(190px + var(--safe-b)); margin: 0; font: 10.5px/1.4 var(--font-body); color: var(--moon-dim); opacity: 0.7; }
+.solar-near { transform: translate(-50%, 40px); margin-left: 0 !important; }
+
+/* 지구본 범례는 스크러버 위로 (스크러버가 넓게 쓰도록) */
+@media (min-width: 861px) { .globe-stage .globe-legend { bottom: calc(160px + var(--safe-b)); } }
+.globe-stage-solar .scrub-globe { left: 28px; transition: left 0.5s var(--ease); }
+/* 좁은 스크러버에서도 버튼 글자가 세로로 꺾이지 않게 */
+.seg-sm button, .scrub-actions .btn-ghost { white-space: nowrap; }
+.scrub-play .seg { flex: none; }
+@media (max-width: 1500px) { .scrub-globe .scrub-head { grid-template-columns: auto 1fr auto; } .scrub-globe .scrub-read { justify-content: center; } }
+@media (max-width: 1300px) { .scrub-globe .scrub-share span, .scrub-globe .scrub-date { display: none; } }

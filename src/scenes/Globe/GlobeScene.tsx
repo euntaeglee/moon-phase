@@ -11,7 +11,7 @@ import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonOrbitEqd, gastRad, globeToThree, threeToLatLon } from '../../astro/globe'
+import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonOrbitEqd, gastRad, globeToThree, threeToGlobe, threeToLatLon } from '../../astro/globe'
 import type { Vec3 } from '../../astro/moon'
 import {
   atmosphereFrag,
@@ -39,6 +39,9 @@ const MEAN_MOON_R = 384_400 / EARTH_RADIUS_KM
 const MOON_R = 0.07
 const SHELL = 1.06
 const CAM_DIST = 6.6
+/** 가장 먼 거리 — 여기서 더 축소하면 태양계 */
+const MAX_DIST = 16
+const OUT_WHEEL = 520
 const C = (hex: string) => new THREE.Color(hex)
 
 export interface GlobeSceneProps {
@@ -61,6 +64,10 @@ export interface GlobeSceneProps {
   onDive?: (lat: number, lon: number) => void
   /** 표면 가까이(0~1: 최소 거리에서 더 민 정도) — HUD 안내용 */
   onNear?: (near: boolean, push: number) => void
+  /** 가장 멀리서 계속 축소 → 태양계로 (지구를 보던 카메라 방향, ECEF 단위벡터) */
+  onOut?: (dirEcef: Vec3) => void
+  /** 가장 먼 거리 근처 여부·누적(0~1) — HUD 안내 */
+  onFar?: (far: boolean, push: number) => void
   /** 지명 라벨 DOM (PLACES 순서). key가 바뀌면(언어) 크기를 다시 잰다 */
   places?: { els: RefObject<(HTMLElement | null)[]>; key: string }
 }
@@ -423,6 +430,8 @@ interface RigProps {
   onNear?: (near: boolean, push: number) => void
   /** 달 궤도 고리의 회전(−항성시, rad) — 카메라도 같이 돌려 고리·달은 우주에 고정, 지구가 자전해 보이게 */
   spin: number
+  onOut?: (dirEcef: Vec3) => void
+  onFar?: (far: boolean, push: number) => void
 }
 
 interface Anim {
@@ -439,7 +448,7 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear, spin }: RigProps) {
+function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear, spin, onOut, onFar }: RigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
   const { camera, size, gl } = useThree()
   // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
@@ -497,6 +506,9 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
 
   // 최소 거리에서 더 확대(휠·핀치) → 누적 → 화면 중심으로 진입. 멈추거나 축소하면 서서히 풀림
   const push = useRef({ v: 0, t: 0, near: false })
+  const pull = useRef({ v: 0, t: 0, far: false })
+  const onOutRef = useRef(onOut)
+  onOutRef.current = onOut
   const lastD = useRef(0)
   const tmp = useMemo(() => new THREE.Vector3(), [])
   const dive = () => {
@@ -520,12 +532,25 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
   useEffect(() => {
     const el = gl.domElement
     const atMin = () => camera.position.length() < MIN_DIST * 1.03 && !anim.current
+    const atMax = () => camera.position.length() > MAX_DIST * 0.97 && !anim.current
     const add = (v: number) => {
       const P = push.current
       if (v <= 0) {
         P.v = Math.max(0, P.v + v * 2)
+        // 가장 멀리서 계속 축소 → 태양계
+        if (v < 0 && atMax()) {
+          const O = pull.current
+          O.v += -v
+          O.t = performance.now()
+          if (O.v > OUT_WHEEL) {
+            O.v = 0
+            const d = threeToGlobe(camera.position.clone().normalize().toArray() as Vec3)
+            onOutRef.current?.(d)
+          }
+        } else pull.current.v = Math.max(0, pull.current.v - Math.max(v, 0) * 2)
         return
       }
+      pull.current.v = Math.max(0, pull.current.v - v * 2)
       if (!atMin()) return
       P.v += v
       P.t = performance.now()
@@ -569,7 +594,14 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
   // 관성 시점: 시간이 흐르면(재생·스크럽) 카메라를 지구 자전축으로 −자전만큼 돌림 → 달은 고리를 따라 돌고 지구가 돈다
   const lastSpin = useRef(spin)
   const Y = useMemo(() => new THREE.Vector3(0, 1, 0), [])
-  useFrame(() => {
+  useFrame((_, dt) => {
+    const O = pull.current
+    if (performance.now() - O.t > 500) O.v = Math.max(0, O.v - dt * 600)
+    const far = camera.position.length() > MAX_DIST * 0.97 && !anim.current
+    if (far || far !== O.far) {
+      O.far = far
+      onFar?.(far, Math.min(1, O.v / OUT_WHEEL))
+    }
     let d = spin - lastSpin.current
     lastSpin.current = spin
     d -= Math.PI * 2 * Math.round(d / (Math.PI * 2))
@@ -636,7 +668,7 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
       dampingFactor={0.06}
       zoomSpeed={0.6}
       minDistance={MIN_DIST}
-      maxDistance={16}
+      maxDistance={MAX_DIST}
       onStart={() => {
         // 지도 진입 비행 중엔 끊지 않음
         if (anim.current && !anim.current.done) anim.current = null
@@ -669,7 +701,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null
 }
 
-function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, onNear, places }: GlobeSceneProps) {
+function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
   const { sky, orbit, spin } = useSky(time)
   const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
@@ -708,7 +740,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
           { el: labels.moon, pos: moonPos },
         ]}
       />
-      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} />
+      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && <Ready onReady={onReady} />}
     </>

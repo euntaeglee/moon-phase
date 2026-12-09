@@ -302,7 +302,13 @@ export const buildingVert = /* glsl */ `
     vTop = position.y;
     vH = top;
     vBase = base;
-    vec4 w = modelMatrix * vec4(position.x, y, position.z, 1.0);
+    // OSM은 건물 외곽과 건물 부분이 같은 자리에 겹쳐 있는 경우가 많음 → 건물마다 수 cm씩 벽을 밀어 z-fighting(지직거림) 방지
+    vec2 bidV = floor(aCenter + 0.5);
+    float jit = fract(sin(dot(bidV, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 pp = position;
+    pp.xz += normal.xz * (0.03 + 0.22 * jit);
+    y += position.y * (0.02 + 0.3 * jit);
+    vec4 w = modelMatrix * vec4(pp.x, y, pp.z, 1.0);
     vWorld = w.xyz;
     vNormal = normal;
     gl_Position = projectionMatrix * viewMatrix * w;
