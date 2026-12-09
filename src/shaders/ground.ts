@@ -220,6 +220,11 @@ export const moonFrag = /* glsl */ `
     vec3 p = normalize(vBody);
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
+    // 지평선 아래는 땅에 가려짐 (평평한 지면 레이어는 깊이를 안 쓰므로 여기서 직접 자름)
+    float elev = -v.y; // 카메라에서 본 이 조각의 고도 성분 (+ = 지평선 위)
+    float aaH = fwidth(elev) * 1.5;
+    float horizonCut = smoothstep(-aaH, aaH, elev);
+    if (horizonCut <= 0.0) discard;
 
     // 크레이터 높이장 (망원일 때만) — 알베도(밝은 테두리·어두운 바닥)와 요철 둘 다에 씀
     float h = 0.0;
@@ -302,7 +307,7 @@ export const moonFrag = /* glsl */ `
     col = mix(col, col * uDusk * 1.25, uRedden);
     // 원반 가장자리 안티에일리어싱
     float rim = smoothstep(0.0, 0.1, dot(normalize(vNormal), v));
-    gl_FragColor = vec4(col, uOpacity * rim);
+    gl_FragColor = vec4(col, uOpacity * rim * horizonCut);
     #include <colorspace_fragment>
   }
 `

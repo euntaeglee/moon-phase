@@ -11,7 +11,7 @@ import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonOrbitEcef, globeToThree, threeToLatLon } from '../../astro/globe'
+import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonOrbitEqd, gastRad, globeToThree, threeToLatLon } from '../../astro/globe'
 import type { Vec3 } from '../../astro/moon'
 import {
   atmosphereFrag,
@@ -79,14 +79,18 @@ const FLY_OUT_FROM = 1.3
 
 const v3 = (v: Vec3, s = 1) => new THREE.Vector3(v[0] * s, v[1] * s, v[2] * s)
 
+const SIDEREAL_MS = 27.321661 * 86_400_000
+
 function useSky(time: number) {
   // 초 단위로 충분 (store.now 가 1초 틱)
   const sec = Math.floor(time / 1000)
   const sky = useMemo(() => getGlobeSky(new Date(sec * 1000)), [sec])
-  // 궤도는 10분마다
-  const tenMin = Math.floor(time / 600_000)
-  const orbit = useMemo(() => moonOrbitEcef(new Date(tenMin * 600_000), 128), [tenMin])
-  return { sky, orbit }
+  // 궤도 고리는 관성(EQD) 좌표로 항성월 단위 창마다 한 번만 계산(점선 무늬가 튀지 않게),
+  // 지구 자전(항성시)은 매 프레임 회전으로 — 시간 재생 중에도 끊김 없이
+  const month = Math.floor(time / SIDEREAL_MS)
+  const orbit = useMemo(() => moonOrbitEqd(new Date(month * SIDEREAL_MS), 192, 0), [month])
+  const spin = -gastRad(new Date(time))
+  return { sky, orbit, spin }
 }
 
 /* ───────── 바다 + 격자 ───────── */
@@ -652,7 +656,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
 }
 
 function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, onNear, places }: GlobeSceneProps) {
-  const { sky, orbit } = useSky(time)
+  const { sky, orbit, spin } = useSky(time)
   const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -676,7 +680,9 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       <Ocean sun={sun} onPick={onPick} />
       {mask && <Land mask={mask} sun={sun} />}
       <Atmosphere sun={sun} />
-      <Orbit points={orbitPts} />
+      <group rotation-y={spin}>
+        <Orbit points={orbitPts} />
+      </group>
       <Moon pos={moonPos} sun={sun} />
       <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
       <SubpointMarker normal={subSolar} color={TOKENS.dusk} />

@@ -117,6 +117,28 @@ export function moonOrbitEcef(date: Date, samples = 96): Vec3[] {
   return pts
 }
 
+/**
+ * 달 궤도 고리 (EQD = 그 순간의 적도 좌표, 지구 반지름 단위) — 지구 자전과 무관해서 자주 다시 계산할 필요가 없다.
+ * 화면에선 gastRad(지금)만큼 돌려 ECEF에 맞춘다 (시간 재생 중 매 프레임 부드럽게).
+ */
+export function moonOrbitEqd(date: Date, samples = 96, fromDays = -13.66): Vec3[] {
+  const now = A.MakeTime(date)
+  const rot = A.Rotation_EQJ_EQD(now)
+  const k = A.KM_PER_AU / EARTH_RADIUS_KM
+  const pts: Vec3[] = []
+  for (let i = 0; i <= samples; i++) {
+    const t = now.AddDays((i / samples) * 27.321661 + fromDays)
+    const v = A.RotateVector(rot, A.GeoVector(A.Body.Moon, t, true))
+    pts.push([v.x * k, v.y * k, v.z * k])
+  }
+  return pts
+}
+
+/** 그리니치 겉보기 항성시(rad) — EQD → ECEF는 북극축으로 −gast 회전 */
+export function gastRad(date: Date): number {
+  return A.SiderealTime(A.MakeTime(date)) * 15 * DEG
+}
+
 /** 점 p(ECEF 단위벡터)의 태양 고도(°) — 낮/밤 판정. 대기 굴절 무시 */
 export function solarElevationAt(p: GeoPoint, sun: Vec3): number {
   const n = latLonToEcef(p.lat, p.lon)

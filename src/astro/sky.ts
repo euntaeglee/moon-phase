@@ -44,7 +44,8 @@ export function eqjToLocal(date: Date, loc: Location): Mat3 {
  * 달 몸체 좌표계(셀레노그래픽: x = 경도 0°·적도, y = 동경 90°, z = 북극) → 로컬 three 좌표.
  * IAU 자전 모델(극 방향 + 본초자오선 각 W) → 칭동과 자전축 기울기가 자동으로 반영된다.
  */
-export function moonBodyToLocal(date: Date, loc: Location): Mat3 {
+/** 달 몸체 축(셀레노그래픽 x=경도0°·적도, y=동경90°, z=북극)을 J2000 적도(EQJ) 벡터로 — IAU 자전 모델 */
+export function moonAxesEqj(date: Date): { X: Vec3; Y: Vec3; P: Vec3 } {
   const time = A.MakeTime(date)
   const axis = A.RotationAxis(A.Body.Moon, time)
   const P: Vec3 = [axis.north.x, axis.north.y, axis.north.z]
@@ -54,12 +55,20 @@ export function moonBodyToLocal(date: Date, loc: Location): Mat3 {
   const Q = cross(P, N)
   const w = (axis.spin * Math.PI) / 180
   const X: Vec3 = [N[0] * Math.cos(w) + Q[0] * Math.sin(w), N[1] * Math.cos(w) + Q[1] * Math.sin(w), N[2] * Math.cos(w) + Q[2] * Math.sin(w)]
-  const Y = cross(P, X)
+  return { X, Y: cross(P, X), P }
+}
+
+/**
+ * 달 몸체 좌표계(셀레노그래픽: x = 경도 0°·적도, y = 동경 90°, z = 북극) → 로컬 three 좌표.
+ * IAU 자전 모델(극 방향 + 본초자오선 각 W) → 칭동과 자전축 기울기가 자동으로 반영된다.
+ */
+export function moonBodyToLocal(date: Date, loc: Location): Mat3 {
+  const { X, Y, P } = moonAxesEqj(date)
   const toLocal = eqjToLocal(date, loc)
   return fromColumns(applyMat3(toLocal, X), applyMat3(toLocal, Y), applyMat3(toLocal, P))
 }
 
-function cross(a: Vec3, b: Vec3): Vec3 {
+export function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 

@@ -5,6 +5,8 @@ import {
   getGlobeSky,
   latLonToThree,
   moonOrbitEcef,
+  moonOrbitEqd,
+  gastRad,
   solarElevationAt,
   threeToLatLon,
   EARTH_RADIUS_KM,
@@ -65,6 +67,18 @@ describe('sublunar point', () => {
 })
 
 describe('moon orbit ring', () => {
+  it('EQD ring rotated by -GAST matches the ECEF ring', () => {
+    const d = new Date('2026-12-08T07:00:00Z')
+    const a = moonOrbitEcef(d, 24)
+    const b = moonOrbitEqd(d, 24)
+    const g = gastRad(d)
+    for (let i = 0; i < a.length; i++) {
+      const [x, y, z] = b[i]
+      const e = [Math.cos(g) * x + Math.sin(g) * y, -Math.sin(g) * x + Math.cos(g) * y, z]
+      expect(Math.hypot(e[0] - a[i][0], e[1] - a[i][1], e[2] - a[i][2])).toBeLessThan(1e-6)
+    }
+  })
+
   it('is ~60 earth radii and passes through the current moon', () => {
     const d = new Date('2026-12-08T07:00:00Z')
     const pts = moonOrbitEcef(d, 48)
