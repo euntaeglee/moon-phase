@@ -51,7 +51,68 @@ const MASK = /* glsl */ `
 `
 
 /** 눈높이 재질 공통 — 카메라가 낮을수록(eye→1) 지도 표현에서 실제 재질(아스팔트·풀·숲·포장)로 */
+
+/** 해 그림자: 빛 방향 직교 카메라로 건물·나무의 "해 쪽 거리"(dot(p, dir)+1e4)를 그려 둔 맵과 비교. 3×3 PCF */
+const SHADOW = /* glsl */ `
+  uniform sampler2D uShadowMap;
+  uniform mat4 uShadowMat;
+  uniform vec3 uShadowDir;
+  uniform float uShadowOn;
+  float sunShadow(vec3 wp, vec3 n) {
+    if (uShadowOn < 0.01) return 1.0;
+    vec3 p = wp + n * 0.25;
+    vec4 c = uShadowMat * vec4(p, 1.0);
+    vec2 uv = c.xy * 0.5 + 0.5;
+    vec2 edge = min(uv, 1.0 - uv);
+    float fadeOut = smoothstep(0.0, 0.08, min(edge.x, edge.y));
+    if (fadeOut <= 0.0) return 1.0;
+    float me = dot(p, uShadowDir) + 10000.0;
+    vec2 sz = vec2(textureSize(uShadowMap, 0));
+    // 쌍선형 PCF: 4×4 텍셀 비교 결과를 소수 위치로 보간 → 계단 없는 부드러운 가장자리
+    vec2 st = uv * sz - 0.5;
+    vec2 b = floor(st);
+    vec2 f = fract(st);
+    float lit = 0.0;
+    float row[4];
+    for (int j = 0; j < 4; j++) {
+      float c[4];
+      for (int i = 0; i < 4; i++) {
+        float occ = texture2D(uShadowMap, (b + vec2(float(i) - 1.0, float(j) - 1.0) + 0.5) / sz).r;
+        c[i] = (occ < 1.0 || occ <= me + 0.5) ? 1.0 : 0.0;
+      }
+      row[j] = (c[0] * (1.0 - f.x) + c[1] + c[2] + c[3] * f.x) / 3.0;
+    }
+    lit = (row[0] * (1.0 - f.y) + row[1] + row[2] + row[3] * f.y) / 3.0;
+    return mix(1.0, lit, fadeOut * uShadowOn);
+  }
+  /** 지면용: 그늘은 어둡고 하늘빛(푸른) — 해가 낮을수록 약하게 */
+  vec3 shadeTint(vec3 wp) {
+    float sh = sunShadow(wp, vec3(0.0, 1.0, 0.0));
+    float k = smoothstep(0.0, 0.15, uShadowDir.y);
+    return mix(vec3(1.0), vec3(0.5, 0.56, 0.68), (1.0 - sh) * k);
+  }
+`
+
+/** 그림자 패스 — 색 = 해 쪽 거리 */
+export const shadowBuildingFrag = /* glsl */ `
+  uniform vec3 uShadowDir;
+  varying vec3 vWorld;
+  varying float vOwn;
+  void main() {
+    if (vOwn < 0.01) discard;
+    gl_FragColor = vec4(dot(vWorld, uShadowDir) + 10000.0, 0.0, 0.0, 1.0);
+  }
+`
+export const shadowTreeFrag = /* glsl */ `
+  uniform vec3 uShadowDir;
+  varying vec3 vWorld;
+  void main() {
+    gl_FragColor = vec4(dot(vWorld, uShadowDir) + 10000.0, 0.0, 0.0, 1.0);
+  }
+`
+
 const EYE = /* glsl */ `
+  ${SHADOW}
   float eyeK() { return 1.0 - smoothstep(25.0, 700.0, cameraPosition.y); }
   float h21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -97,7 +158,7 @@ export const groundFrag = /* glsl */ `
       float blot = vn(p * 0.02) * 0.6 + vn(p * 0.11) * 0.4;
       float fine = mix(0.5, vn(p * 1.7), detailFade(p, 1.7));
       vec3 pav = uPaving * (0.78 + 0.2 * blot + 0.1 * (fine - 0.5));
-      col = mix(col, pav * groundLight(uDay, uMoonLight), e);
+      col = mix(col, pav * groundLight(uDay, uMoonLight) * shadeTint(vWorld), e);
     }
     gl_FragColor = vec4(fog(col, vWorld), 1.0);
     #include <colorspace_fragment>
@@ -184,7 +245,7 @@ export const greenFrag = /* glsl */ `
         tex = 0.8 + 0.25 * mix(0.5, vn(p * 2.4), detailFade(p, 2.4)); // 잔디결
       }
       vec3 mat = kindCol * (0.82 + 0.25 * big) * tex;
-      col = mix(col, mat * groundLight(uDay, uMoonLight), e);
+      col = mix(col, mat * groundLight(uDay, uMoonLight) * shadeTint(vWorld), e);
       a = mix(a, 1.0, e);
     }
     gl_FragColor = vec4(fog(col, vWorld), a * lm);
@@ -235,7 +296,7 @@ export const roadFrag = /* glsl */ `
         paint = max(edge, center) * detailFade(vUV, 1.0);
       }
       vec3 lane = mix(uMoon, uDusk, vRank > 0.75 ? 0.55 : 0.0); // 큰길 중앙선은 노란빛
-      vec3 road = mix(asph, lane * 0.85, paint) * L;
+      vec3 road = mix(asph, lane * 0.85, paint) * L * shadeTint(vWorld);
       col = mix(col, road, e);
       a = mix(a, 1.0, e);
     } else if (vRank < 0.0 && e > 0.001) {
@@ -297,6 +358,8 @@ export const buildingVert = /* glsl */ `
     h = mix(h, target, cone * uClear);
     h = mix(h, 0.6, (1.0 - smoothstep(30.0, 48.0, dist)) * uClear);
     float top = mix(0.6, max(h, 0.6), g * own);
+    // 시야 비우기로 납작해진 건물은 회색 판으로 남기지 말고 아예 숨김 (바닥이 보이게)
+    vOwn = own * (1.0 - step(h, 2.0) * step(3.0, aHeight.y) * step(0.5, uClear));
     float base = min(aHeight.x * g, top);
     float y = mix(base, top, position.y);
     vTop = position.y;
@@ -339,6 +402,7 @@ export const buildingFrag = /* glsl */ `
   uniform vec3 uFacade3;
   uniform vec3 uFacade4;
   ${FOG}
+  ${SHADOW}
   // sin 없는 해시 (보간된 varying의 미세 오차가 증폭되지 않게 정수 격자로만 호출)
   float hash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -378,7 +442,7 @@ export const buildingFrag = /* glsl */ `
   }
 
   /** 낮의 입면 — 층 띠·창 격자, 유리는 하늘을 비추고(프레넬) 해 쪽으론 반짝임. 멀면 평균으로 */
-  vec3 dayFacade(vec3 n, vec3 alb, bool glass, vec3 lit) {
+  vec3 dayFacade(vec3 n, vec3 alb, bool glass, vec3 lit, float sh) {
     vec2 t = normalize(vec2(-n.z, n.x));
     float u = dot(vWorld.xz, t);
     float y = vWorld.y - vBase;
@@ -404,7 +468,7 @@ export const buildingFrag = /* glsl */ `
     vec3 skyRef = mix(uFogColor, uCool * 1.6 + 0.1, 0.35 + 0.4 * n.y);
     vec3 pane = mix(interior, skyRef, 0.25 + 0.65 * fres);
     vec3 h = normalize(uSunDir + v);
-    pane += vec3(1.0, 0.96, 0.88) * pow(max(dot(n, h), 0.0), 90.0) * 2.5 * uDay;
+    pane += vec3(1.0, 0.96, 0.88) * pow(max(dot(n, h), 0.0), 90.0) * 2.5 * uDay * sh;
     vec3 wall = lit;
     // 층 슬래브 띠 (비유리 건물에만 살짝)
     if (!glass) {
@@ -444,12 +508,14 @@ export const buildingFrag = /* glsl */ `
     // 밤에도 재질 차이가 아주 살짝 남게
     col *= mix(vec3(1.0), alb * 1.25, 0.18);
     float sunFace = max(dot(n, uSunDir), 0.0);
+    float sh = sunShadow(vWorld, n);
+    sunFace *= sh;
     // 낮: 외장재 × (하늘 확산 + 햇빛 면) — 지붕은 어둡고 고른 회색
     vec3 a2 = roof ? mix(uInk2 * 2.2, alb, 0.35) : alb;
     vec3 dayCol = a2 * (0.42 + 0.22 * sky + 0.55 * sunFace) + uCool * 0.04;
     if (!roof) {
       bool glass = distance(alb, uFacade3) < 0.08;
-      dayCol = dayFacade(n, alb, glass, dayCol);
+      dayCol = dayFacade(n, alb, glass, dayCol, sh);
       // 지면 접지 그늘(앰비언트 오클루전) — 벽 아래 2~3m가 어두움
       dayCol *= mix(0.62, 1.0, smoothstep(0.0, 3.0, vWorld.y - vBase));
     }
@@ -756,6 +822,7 @@ export const treeVert = /* glsl */ `
   uniform float uClear;
   uniform vec4 uOwn;
   uniform float uFeather;
+  uniform vec3 uEyePos;
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying float vPart;
@@ -779,7 +846,7 @@ export const treeVert = /* glsl */ `
     float cone = smoothstep(-6.0, 4.0, along) * (1.0 - smoothstep(0.5, 0.64, max(side - 6.0, 0.0) / max(along + 6.0, 1.0)));
     float sight = max(1.7 + along * uSightTan, 0.0);
     float fit = clamp(sight / (9.0 * s), 0.0, 1.0);
-    float camD = length(vec3(c.x, 0.0, c.y) - cameraPosition);
+    float camD = length(vec3(c.x, 0.0, c.y) - uEyePos);
     float k = s * g * own * mix(1.0, fit, cone * uClear) * (1.0 - smoothstep(2200.0, 2600.0, camD));
     float a = seed * 6.2832;
     mat2 r = mat2(cos(a), -sin(a), sin(a), cos(a));
@@ -815,6 +882,7 @@ export const treeFrag = /* glsl */ `
   varying float vSeed;
   varying float vY;
   ${FOG}
+  ${SHADOW}
   float h3(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.zyx + 31.32);
@@ -830,7 +898,7 @@ export const treeFrag = /* glsl */ `
     // 수관 안쪽·아래는 그늘 (자체 차폐)
     float ao = crown ? mix(0.45, 1.0, smoothstep(2.0, 7.5, vY)) : 0.7;
     float sky = 0.5 + 0.5 * n.y;
-    float sunW = max(dot(n, uSunDir) * 0.7 + 0.3, 0.0); // 잎은 빛을 감싸듯 (wrap)
+    float sunW = max(dot(n, uSunDir) * 0.7 + 0.3, 0.0) * mix(0.25, 1.0, sunShadow(vWorld, n)); // 잎은 빛을 감싸듯 (wrap)
     vec3 day = alb * ao * (0.32 + 0.22 * sky + 0.75 * sunW) + uCool * 0.02;
     // 밤: 거의 실루엣, 달빛 쪽만 살짝
     vec3 night = uInk2 * (0.9 + 0.3 * sky) * ao + uHalo * max(dot(n, uMoonDir), 0.0) * uMoonLight * 0.1 * leaf;

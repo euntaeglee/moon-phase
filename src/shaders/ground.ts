@@ -321,8 +321,10 @@ export const ridgeVert = /* glsl */ `
   varying float vTop;
   varying float vAz;
   varying float vAngle;
+  varying float vRidge;
   void main() {
     float az = position.x;
+    vRidge = aAngle;
     float e = position.y > 0.5 ? max(aAngle, uBottom) : uBottom;
     vTop = position.y;
     vAz = az;
@@ -342,21 +344,44 @@ export const ridgeFrag = /* glsl */ `
   uniform float uMoonAz;   // rad
   uniform float uMoonLight;
   uniform float uOpacity;
+  uniform float uDay;
   varying float vTop;
   varying float vAz;
   varying float vAngle;
+  varying float vRidge;
+  float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+  float n1(float x) { float i = floor(x); float f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+  float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float n2(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+  }
   void main() {
+    // 가까운 층일수록 나무가 크게 보임 → 질감 주파수 낮게
+    float freq = mix(2600.0, 9000.0, uK);
+    // 능선의 나무 실루엣: 능선 바로 아래 띠에서 수관 크기 잡음만큼 깎는다
+    float below = vRidge - vAngle;
+    float crowns = n1(vAz * freq) * 0.6 + n1(vAz * freq * 2.7) * 0.4;
+    float treeH = mix(0.0016, 0.0004, uK) * (1.0 - 0.5 * uK);
+    float cut = (1.0 - crowns) * treeH;
+    float aa = fwidth(below) * 1.2;
+    float alpha = smoothstep(cut - aa, cut + aa, below);
+    if (alpha < 0.01) discard;
     vec3 col = mix(uNear, uFar, uK);
-    // 능선 쪽이 살짝 밝게 (대기 산란) — 먼 층일수록
-    col = mix(col, uFar, (1.0 - vTop) * 0.0 + vTop * 0.12 * (0.4 + uK));
-    // 능선 윤곽선 (스타일라이즈드 헤어라인)
-    float w = fwidth(vTop);
-    float line = 1.0 - smoothstep(0.0, w * 1.6, 1.0 - vTop);
+    // 숲 질감: 수관 얼룩 (낮에 강하고, 먼 층은 대기에 묻힘)
+    vec2 q = vec2(vAz * freq, vAngle * freq * 1.3);
+    float canopy = n2(q) * 0.55 + n2(q * 2.3) * 0.3 + n2(q * 5.1) * 0.15;
+    col *= 1.0 + (canopy - 0.5) * mix(0.55, 0.12, uK) * (0.25 + 0.75 * uDay);
+    // 골짜기(능선 아래쪽 깊은 곳)는 안개가 끼어 밝게 — 대기 원근
+    col = mix(col, uFar, clamp(below * 18.0, 0.0, 0.35) * (1.0 - uK) * uDay);
+    col = mix(col, uFar, vTop * 0.12 * (0.4 + uK));
+    // 능선 윤곽선 (헤어라인) — 밤에만 또렷하게
+    float line = 1.0 - smoothstep(0.0, aa * 1.6, below - cut);
     float dAz = abs(mod(vAz - uMoonAz + 3.14159265, 6.2831853) - 3.14159265);
     float moonRim = exp(-dAz * dAz * 18.0) * uMoonLight;
-    col = mix(col, uLine, line * (0.28 + 0.2 * (1.0 - uK)));
+    col = mix(col, uLine, line * (0.28 + 0.2 * (1.0 - uK)) * (1.0 - 0.8 * uDay));
     col += uHalo * line * moonRim * 0.5;
-    gl_FragColor = vec4(col, uOpacity);
+    gl_FragColor = vec4(col, uOpacity * alpha);
     #include <colorspace_fragment>
   }
 `

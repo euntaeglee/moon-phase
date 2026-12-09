@@ -240,7 +240,7 @@ export interface RidgeColors {
   line: THREE.Color
 }
 
-export function Ridges({ profile, colors, moonAz, moonLight, opacityRef }: { profile: HorizonProfile; colors: RidgeColors; moonAz: number; moonLight: number; opacityRef: RefObject<number> }) {
+export function Ridges({ profile, colors, moonAz, moonLight, opacityRef, day = 0 }: { profile: HorizonProfile; colors: RidgeColors; moonAz: number; moonLight: number; opacityRef: RefObject<number>; day?: number }) {
   const n = profile.layers.length
   const geoms = useMemo(
     () =>
@@ -285,6 +285,7 @@ export function Ridges({ profile, colors, moonAz, moonLight, opacityRef }: { pro
               uMoonAz: { value: 0 },
               uMoonLight: { value: 0 },
               uOpacity: { value: 0 },
+              uDay: { value: 0 },
               uBottom: { value: RIDGE_BOTTOM },
               uRadius: { value: RIDGE_R },
             },
@@ -308,6 +309,7 @@ export function Ridges({ profile, colors, moonAz, moonLight, opacityRef }: { pro
       m.uniforms.uOpacity.value = op
       m.uniforms.uMoonAz.value = moonAz * DEG
       m.uniforms.uMoonLight.value = moonLight
+      m.uniforms.uDay.value = day
     }
   })
   // 먼 층부터 그린다 (가까운 층이 위)

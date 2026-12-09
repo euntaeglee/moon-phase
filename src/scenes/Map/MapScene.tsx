@@ -17,6 +17,8 @@ import {
   beamFrag,
   beamVert,
   buildingFrag,
+  shadowBuildingFrag,
+  shadowTreeFrag,
   treeFrag,
   treeVert,
   buildingVert,
@@ -41,7 +43,7 @@ import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
 import { CLEAR, type Weather } from '../../data/weather'
 import { BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
 import { dayFactor, skyColors } from './sky'
-import { FEATHER, type Level, type TileGeoms, levelRect, useTiles } from './useTiles'
+import { FEATHER, NEAR_R, type Level, type TileGeoms, levelRect, useTiles } from './useTiles'
 
 type V3 = [number, number, number]
 
@@ -183,6 +185,12 @@ function useShared() {
       uFacade3: { value: C(TOKENS.facadeGlass) },
       uFacade4: { value: C(TOKENS.facadeWhite) },
       uFeather: { value: FEATHER },
+      uEyePos: { value: new THREE.Vector3() },
+      /** 해 그림자 맵 (ShadowPass가 채움) */
+      uShadowMap: { value: null as THREE.Texture | null },
+      uShadowMat: { value: new THREE.Matrix4() },
+      uShadowDir: { value: new THREE.Vector3(0, 1, 0) },
+      uShadowOn: { value: 0 },
     }),
     [],
   )
@@ -224,12 +232,16 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
     // transparent 큐에 넣어 평면 레이어(깊이 검사 없음) 다음에 그려지게 — 불투명하게 보임
     const building = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: buildingFrag, uniforms: { ...shared, uOwn: { value: rects.high } }, transparent: true, depthWrite: true, side: THREE.DoubleSide })
     const tree = new THREE.ShaderMaterial({ vertexShader: treeVert, fragmentShader: treeFrag, uniforms: { ...shared, uOwn: { value: rects.high } }, transparent: true, depthWrite: true })
-    return { high: set('high'), mid: set('mid'), low: set('low'), building, tree }
+    const buildingShadow = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: shadowBuildingFrag, uniforms: building.uniforms, side: THREE.DoubleSide })
+    const treeShadow = new THREE.ShaderMaterial({ vertexShader: treeVert, fragmentShader: shadowTreeFrag, uniforms: tree.uniforms })
+    return { high: set('high'), mid: set('mid'), low: set('low'), building, tree, buildingShadow, treeShadow }
   }, [shared, rects])
   useEffect(() => () => {
     for (const set of [mats.high, mats.mid, mats.low]) for (const m of Object.values(set)) m.dispose()
     mats.building.dispose()
     mats.tree.dispose()
+    mats.buildingShadow.dispose()
+    mats.treeShadow.dispose()
   }, [mats])
 
   // 그리는 순서: 개략 → 상세, 물 → 녹지 → 도로 → 건물
@@ -251,13 +263,100 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
         ),
       )}
       {tiles.map((t) =>
-        t.buildings ? <mesh key={`${t.key}-b`} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} /> : null,
+        t.buildings ? <mesh key={`${t.key}-b`} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} userData={{ shadowMat: mats.buildingShadow }} /> : null,
       )}
       {tiles.map((t) =>
-        t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} /> : null,
+        t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} userData={{ shadowMat: mats.treeShadow }} /> : null,
       )}
     </>
   )
+}
+
+/* ───────── 해 그림자 패스 ───────── */
+const SHADOW_R = 520
+const SHADOW_SIZE = 2048
+/** 눈 주변 ±SHADOW_R m를 해 방향 직교 카메라로 찍어 건물·나무가 해를 가리는 거리를 기록 (낮·눈높이일 때만, 몇 프레임마다) */
+function ShadowPass({ shared }: { shared: Shared }) {
+  const { gl, scene, camera } = useThree()
+  const res = useMemo(() => {
+    const ok = gl.capabilities.isWebGL2 && gl.extensions.has('EXT_color_buffer_float')
+    if (!ok) return null
+    const rt = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, generateMipmaps: false })
+    const cam = new THREE.OrthographicCamera(-SHADOW_R, SHADOW_R, SHADOW_R, -SHADOW_R, 10, 8000)
+    return { rt, cam }
+  }, [gl])
+  useEffect(() => {
+    if (!res) return
+    shared.uShadowMap.value = res.rt.texture
+    return () => {
+      shared.uShadowOn.value = 0
+      shared.uShadowMap.value = null
+      res.rt.dispose()
+    }
+  }, [res, shared])
+  const frame = useRef(0)
+  const last = useMemo(() => ({ eye: new THREE.Vector3(1e9, 0, 0), sun: new THREE.Vector3() }), [])
+  const center = useMemo(() => new THREE.Vector3(), [])
+  const swapped = useMemo(() => [] as [THREE.Mesh, THREE.Material | THREE.Material[]][], [])
+  useFrame(() => {
+    shared.uEyePos.value.copy(camera.position)
+    if (!res) return
+    const sun = shared.uSunDir.value
+    const want = camera.position.y < 260 && sun.y > 0.02 && shared.uDay.value > 0.05 ? 1 : 0
+    shared.uShadowOn.value = THREE.MathUtils.lerp(shared.uShadowOn.value, want, 0.08)
+    if (shared.uShadowOn.value < 0.01) return
+    // 눈이 움직였거나 해가 움직였을 때, 그리고 타일·건물 솟아오름 중엔 6프레임마다
+    frame.current++
+    const moved = last.eye.distanceTo(camera.position) > 25 || last.sun.angleTo(sun) > 0.003
+    if (!moved && frame.current % 6 !== 0) return
+    last.eye.copy(camera.position)
+    last.sun.copy(sun)
+    const { rt, cam } = res
+    // 텍셀 격자에 맞춰 이동 (그림자 가장자리가 지글거리지 않게)
+    const texel = (SHADOW_R * 2) / SHADOW_SIZE
+    center.set(Math.round(camera.position.x / texel) * texel, 0, Math.round(camera.position.z / texel) * texel)
+    cam.position.copy(center).addScaledVector(sun, 4000)
+    cam.up.set(0, 1, 0)
+    if (Math.abs(sun.y) > 0.999) cam.up.set(0, 0, -1)
+    cam.lookAt(center)
+    cam.updateMatrixWorld()
+    cam.updateProjectionMatrix()
+    shared.uShadowMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    shared.uShadowDir.value.copy(sun)
+    // 그림자 재질이 있는 메시만 그 재질로 그린다
+    swapped.length = 0
+    const hidden: THREE.Object3D[] = []
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh && !(o as THREE.Points).isPoints && !(o as THREE.Line).isLine && !(o as THREE.Sprite).isSprite) return
+      const sm = o.userData.shadowMat as THREE.Material | undefined
+      if (sm) {
+        swapped.push([m, m.material])
+        m.material = sm
+      } else if (o.visible) {
+        o.visible = false
+        hidden.push(o)
+      }
+    })
+    const prevTarget = gl.getRenderTarget()
+    const prevClear = gl.getClearColor(new THREE.Color())
+    const prevAlpha = gl.getClearAlpha()
+    const prevBg = scene.background
+    const prevFog = scene.fog
+    scene.background = null
+    scene.fog = null
+    gl.setRenderTarget(rt)
+    gl.setClearColor(0x000000, 0)
+    gl.clear(true, true, false)
+    gl.render(scene, cam)
+    gl.setRenderTarget(prevTarget)
+    gl.setClearColor(prevClear, prevAlpha)
+    scene.background = prevBg
+    scene.fog = prevFog
+    for (const [m, mat] of swapped) m.material = mat
+    for (const o of hidden) o.visible = true
+  }, -1)
+  return null
 }
 
 /* ───────── 바닥 (클릭 = 위치 선택) ───────── */
@@ -607,6 +706,7 @@ const PITCH_MIN = -25 * (Math.PI / 180)
 const PITCH_MAX = 88 * (Math.PI / 180)
 /** 최대 시야에서 이만큼 더 축소(휠 델타 누적)하면 지도로 */
 const UP_WHEEL = 520
+const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'])
 
 /** yaw(북=0, 시계방향)·pitch → 방향 */
 function yawPitchDir(yaw: number, pitch: number, out: THREE.Vector3) {
@@ -774,6 +874,8 @@ function Rig(props: RigProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, gl])
 
+  /* ── GROUND: 걷기 (WASD·방향키, Shift = 달리기) ── */
+  const walk = useRef({ keys: new Set<string>(), moved: 0, bob: 0, speed: 0, y: 0, dir: [0, -1] as [number, number] })
   /* ── GROUND: 1인칭 둘러보기 ── */
   const look1 = useRef({ yaw: 0, pitch: 0, vy: 0, vp: 0, fov: END_FOV, anim: null as null | { y0: number; p0: number; y1: number; p1: number; t: number } })
   const upAcc = useRef({ v: 0, t: 0 })
@@ -810,13 +912,17 @@ function Rig(props: RigProps) {
     L.vy = L.vp = 0
     L.anim = null
     upAcc.current.v = 0
+    walk.current.moved = 0
+    walk.current.y = camera.position.y
   }
 
   // 타일이 다 오거나 위치가 바뀌면 눈 위치를 다시 (길 위로)
   useEffect(() => {
     if (mode !== 'ground') return
+    if (walk.current.moved > 4) return // 걷는 중이면 눈 위치를 되돌리지 않음
     const e = eyeFor()
     camera.position.copy(e)
+    walk.current.y = e.y
     shared.uPin.value.set(e.x, e.z)
     onEye(e.x, e.z)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -910,12 +1016,8 @@ function Rig(props: RigProps) {
     const key = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return
-      const step = ((cam.fov / 60) * 1.6) as number
       let used = true
-      if (e.key === 'ArrowLeft') L.vy -= step
-      else if (e.key === 'ArrowRight') L.vy += step
-      else if (e.key === 'ArrowUp') L.vp += step
-      else if (e.key === 'ArrowDown') L.vp -= step
+      if (WALK_KEYS.has(e.code)) walk.current.keys.add(e.code)
       else if (e.key === '+' || e.key === '=') L.fov = THREE.MathUtils.clamp(L.fov / 1.25, FOV_MIN, FOV_MAX)
       else if (e.key === '-' || e.key === '_') L.fov = THREE.MathUtils.clamp(L.fov * 1.25, FOV_MIN, FOV_MAX)
       else used = false
@@ -932,7 +1034,14 @@ function Rig(props: RigProps) {
     el.addEventListener('pointercancel', up)
     el.addEventListener('wheel', wheel, { passive: false })
     window.addEventListener('keydown', key)
+    const keyUp = (e: KeyboardEvent) => walk.current.keys.delete(e.code)
+    const blur = () => walk.current.keys.clear()
+    window.addEventListener('keyup', keyUp)
+    window.addEventListener('blur', blur)
     return () => {
+      window.removeEventListener('keyup', keyUp)
+      window.removeEventListener('blur', blur)
+      walk.current.keys.clear()
       el.style.cursor = ''
       el.removeEventListener('pointerdown', down)
       el.removeEventListener('pointermove', move)
@@ -1030,6 +1139,44 @@ function Rig(props: RigProps) {
         L.vy *= damp
         L.vp *= damp
       }
+      // 걷기: 앞뒤(W·S·↑·↓), 옆걸음(A·D), 회전(←·→). 원점에서 너무 멀어지면(상세 타일 밖) 멈춤
+      const W = walk.current
+      const K = W.keys
+      const turn = (K.has('ArrowRight') ? 1 : 0) - (K.has('ArrowLeft') ? 1 : 0)
+      if (turn) {
+        L.anim = null
+        L.yaw += turn * dt * 1.4
+      }
+      const fwdIn = (K.has('KeyW') || K.has('ArrowUp') ? 1 : 0) - (K.has('KeyS') || K.has('ArrowDown') ? 1 : 0)
+      const sideIn = (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0)
+      const run = K.has('ShiftLeft') || K.has('ShiftRight')
+      const target = fwdIn || sideIn ? (run ? 22 : 6) : 0
+      W.speed += (target - W.speed) * (1 - Math.exp(-dt * 6))
+      if (!W.y) W.y = camera.position.y
+      if (W.speed > 0.05) {
+        const fx = Math.sin(L.yaw), fz = -Math.cos(L.yaw)
+        const len = Math.hypot(fwdIn, sideIn) || 1
+        const mx = (fx * fwdIn - fz * sideIn) / len
+        const mz = (fz * fwdIn + fx * sideIn) / len
+        if (fwdIn || sideIn) {
+          W.dir = [mx, mz]
+        }
+        const [dx, dz] = W.dir
+        const nx = camera.position.x + dx * W.speed * dt
+        const nz = camera.position.z + dz * W.speed * dt
+        if (Math.hypot(nx, nz) < NEAR_R * 0.8) {
+          camera.position.x = nx
+          camera.position.z = nz
+          W.moved += W.speed * dt
+          W.bob += W.speed * dt * 1.15
+        }
+        onEye(camera.position.x, camera.position.z)
+        touch()
+      }
+      // 걸음 흔들림 (아주 약하게)
+      camera.position.y = W.y + (reducedMotion ? 0 : Math.sin(W.bob * 2) * 0.035 * Math.min(1, W.speed / 6))
+      // 걷기 시작하면 달 보기용 '시야 비우기'를 풀어 실제 거리 그대로
+      if (W.moved > 4) shared.uClear.value += (0 - shared.uClear.value) * (1 - Math.exp(-dt * 2))
       cam.fov += (L.fov - cam.fov) * (1 - Math.exp(-dt * 12))
       cam.updateProjectionMatrix()
       camera.up.set(0, 1, 0)
@@ -1241,7 +1388,7 @@ function World(props: MapSceneProps) {
         moonAlt={sky.moonAlt}
         day={shared.uDay.value}
       />
-      {profile && <Ridges profile={profile} colors={ridgeColors} moonAz={moonAz} moonLight={shared.uMoonLight.value} opacityRef={ridgeK} />}
+      {profile && <Ridges profile={profile} colors={ridgeColors} moonAz={moonAz} moonLight={shared.uMoonLight.value} opacityRef={ridgeK} day={shared.uDay.value} />}
       <HorizonRing opacityRef={groundK} />
       <MoonIndicator target={target} els={ground} opacityRef={groundK} insetRef={insetRef} />
       <Ground
@@ -1252,6 +1399,7 @@ function World(props: MapSceneProps) {
         }}
       />
       <TileLayers tiles={tiles} shared={shared} rects={rects} />
+      <ShadowPass shared={shared} />
       <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} />
       <Beam az={moonAz} color={TOKENS.halo} opacity={sky.below ? 0.8 : 1} dashed={sky.below} pin={pin} scaleRef={scaleRef} />
       <Compass pin={pin} scaleRef={scaleRef} />
