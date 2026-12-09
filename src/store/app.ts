@@ -7,7 +7,7 @@ import { timezoneOf } from '../astro/time'
 import { forgetRemembered, loadRemembered, saveRemembered } from './remember'
 
 export type Lang = 'ko' | 'en'
-export type Stage = 'intro' | 'globe' | 'map' | 'descent' | 'ground'
+export type Stage = 'intro' | 'globe' | 'map' | 'descent' | 'ground' | 'lunar'
 
 export interface Place {
   lat: number

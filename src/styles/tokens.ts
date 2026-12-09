@@ -23,6 +23,12 @@ export const TOKENS = {
   facadeBrick: '#8c6b5a',
   facadeGlass: '#6e879f',
   facadeWhite: '#d3d1ca',
+  regolith: '#8e8a83',
+  regolithDark: '#5c5954',
+  earthOcean: '#1f4677',
+  earthLand: '#7d7a58',
+  earthCloud: '#f3f4f2',
+  sunDisc: '#fff7e6',
 } as const
 
 /** 하늘 그라데이션 키 (DESIGN §2) — 태양 고도별 [천정, 지평선]. global.css --sky-* 와 동일 */

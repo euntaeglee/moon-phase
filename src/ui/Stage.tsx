@@ -141,8 +141,9 @@ export function StageNav() {
     { key: 'map', label: t.stages.map, stage: 'map' },
     // 지도에서 '하늘'을 누르면 하강 연출로
     { key: 'sky', label: t.stages.sky, stage: stage === 'map' ? 'descent' : 'ground' },
+    { key: 'moon', label: t.stages.moon, stage: 'lunar' },
   ]
-  const current = stage === 'ground' || stage === 'descent' ? 'sky' : stage === 'map' ? 'map' : 'globe'
+  const current = stage === 'ground' || stage === 'descent' ? 'sky' : stage === 'map' ? 'map' : stage === 'lunar' ? 'moon' : 'globe'
   return (
     <nav className="stage-nav" aria-label={t.stages.nav}>
       {items.map((it, i) => (

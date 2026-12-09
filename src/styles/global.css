@@ -23,6 +23,13 @@
   --facade-brick: #8c6b5a;
   --facade-glass: #6e879f;
   --facade-white: #d3d1ca;
+  /* 달 표면 걷기 (셰이더, tokens.ts와 같게) */
+  --regolith: #8e8a83;
+  --regolith-dark: #5c5954;
+  --earth-ocean: #1f4677;
+  --earth-land: #7d7a58;
+  --earth-cloud: #f3f4f2;
+  --sun-disc: #fff7e6;
 
   --font-display: 'Instrument Serif', 'Noto Serif KR Subset', serif;
   --font-display-ko: 'Noto Serif KR Subset', 'Instrument Serif', serif;

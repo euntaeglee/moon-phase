@@ -352,6 +352,12 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               </svg>
               <span>{t.ground.toMap}</span>
             </button>
+            <button className="ground-back" onClick={() => useApp.getState().setStage('lunar')}>
+              <svg viewBox="0 0 16 16" aria-hidden>
+                <path d="M10.5 2.2A6 6 0 1 0 13.8 10 4.8 4.8 0 0 1 10.5 2.2z" />
+              </svg>
+              <span>{t.moonwalk.enter}</span>
+            </button>
           </div>
           <p className="fps-unlock" aria-hidden>{t.ground.unlock}</p>
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>

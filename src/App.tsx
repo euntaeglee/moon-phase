@@ -20,6 +20,7 @@ import './ui/ui.css'
 
 const MapStage = lazy(() => import('./ui/MapStage'))
 const Science = lazy(() => import('./ui/science/Science'))
+const MoonStage = lazy(() => import('./ui/MoonStage'))
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
 const LANDED_HOLD_MS = 900
 
@@ -103,7 +104,7 @@ export default function App() {
   const toGlobe = useCallback(() => setStage('globe'), [setStage])
   const toDescent = useCallback(() => setStage('descent'), [setStage])
   const scienceOpen = useApp((s) => s.science !== null)
-  const showGround = !showGlobe && !mapActive && stage !== 'intro'
+  const showGround = !showGlobe && !mapActive && stage !== 'intro' && stage !== 'lunar'
 
   return (
     <div className={`app app-${stage === 'intro' ? after : stage}`}>
@@ -112,6 +113,11 @@ export default function App() {
       {mapMounted && (
         <Suspense fallback={null}>
           <MapStage mode={mapMode} enterId={enterId} onDescend={toDescent} onExit={toGlobe} onUp={toMap} onLanded={onLanded} />
+        </Suspense>
+      )}
+      {stage === 'lunar' && (
+        <Suspense fallback={null}>
+          <MoonStage onExit={toGlobe} />
         </Suspense>
       )}
       {showGround && (
