@@ -86,6 +86,9 @@ export const moonFrag = /* glsl */ `
   uniform float uRedden;   // 지평선 근처 붉은 기 0~1
   uniform float uOpacity;
   uniform float uDetail;   // 0 = 작게 보임(노이즈 생략), 1 = 망원
+  uniform sampler2D uMap;  // NASA LRO 색 지도 (정거원통, 경도 0° 중앙)
+  uniform float uHasMap;   // 0 = 지도 없음 → 절차적 표면
+  uniform float uMapGain;  // 지도의 고지대 밝기 → --moon 토큰에 맞춤
   varying vec3 vBody;
   varying vec3 vNormal;
   varying vec3 vView;
@@ -210,27 +213,41 @@ export const moonFrag = /* glsl */ `
     float h = 0.0;
     if (uDetail > 0.01) h = craters(p, 22.0, 0.55) * 0.7 + craters(p, 48.0, 0.35) * 0.3;
 
-    // 알베도
-    // 해안선을 불규칙하게: 위치를 두 크기의 노이즈로 비틀고, 가장자리 폭도 흔든다 (둥근 얼룩 티가 안 나게)
-    vec3 wp = p + (vec3(fbm(p * 3.0 + 3.0), fbm(p * 3.0 + 17.0), fbm(p * 3.0 + 29.0)) - 0.5) * 0.2;
-    wp += (vec3(noise(p * 14.0 + 1.0), noise(p * 14.0 + 9.0), noise(p * 14.0 + 21.0)) - 0.5) * 0.04;
-    float m = maria(normalize(wp), 3.0 + (fbm(p * 9.0) - 0.5) * 2.4);
-    float mott = fbm(p * 11.0 + 5.0);
-    m *= 0.66 + 0.46 * mott; // 바다 안의 농담 (용암류마다 다른 현무암)
-    float hv = fbm(p * 5.0 + 11.0);
-    float tex = fbm(p * 22.0) - 0.5;
-    float fine = noise(p * 90.0) - 0.5;
-    vec3 high = uMoon * (0.82 + 0.16 * hv + tex * 0.2 + fine * 0.06);
-    vec3 mare = uMare * (0.9 + tex * 0.16 + (mott - 0.5) * 0.22);
-    vec3 alb = mix(high, mare, smoothstep(0.02, 1.0, m) * 0.92);
-    // 작은 신선한 크레이터 반점 (고지대에 많고 바다엔 드물게)
-    float spots = smoothstep(0.74, 0.95, noise(p * 60.0)) * 0.13 + smoothstep(0.8, 0.97, noise(p * 150.0 + 4.0)) * 0.1;
-    alb += uMoon * spots * (1.0 - 0.6 * m);
-    alb *= 1.0 + clamp(h, -0.6, 0.4) * 0.16 * uDetail;
-    // 광조와 밝은 크레이터
-    float ry = rays(p, sel(-43.3, -11.2), 38.0, 1.0) * 0.55 + rays(p, sel(9.6, -20.1), 16.0, 3.0) * 0.35 + rays(p, sel(8.1, -38.0), 9.0, 5.0) * 0.25;
-    alb += uMoon * ry * 0.22;
-    alb += uMoon * (blob(p, -43.3, -11.2, 1.2, 0.4) * 0.35 + blob(p, 9.6, -20.1, 1.3, 0.4) * 0.22 + blob(p, 23.7, -47.4, 0.6, 0.3) * 0.5);
+    vec3 alb;
+    float m = 0.0;
+    if (uHasMap > 0.5) {
+      // 실제 달 지도: 셀레노그래픽 경도(동+)·위도 → UV
+      float lon = atan(p.y, p.x);
+      float lat = asin(clamp(p.z, -1.0, 1.0));
+      vec2 uv = vec2(0.5 + lon / 6.2831853, 0.5 + lat / 3.14159265);
+      vec3 t = texture2D(uMap, uv).rgb;
+      alb = t * uMoon * uMapGain;
+      // 요철은 지도에 이미 있는 크레이터와 겹치므로 바다에서 약하게: 어두운 곳 ≈ 바다
+      m = 1.0 - smoothstep(0.25, 0.42, dot(t, vec3(0.333)));
+    } else {
+      // 알베도
+      // 해안선을 불규칙하게: 위치를 두 크기의 노이즈로 비틀고, 가장자리 폭도 흔든다 (둥근 얼룩 티가 안 나게)
+      vec3 wp = p + (vec3(fbm(p * 3.0 + 3.0), fbm(p * 3.0 + 17.0), fbm(p * 3.0 + 29.0)) - 0.5) * 0.2;
+      wp += (vec3(noise(p * 14.0 + 1.0), noise(p * 14.0 + 9.0), noise(p * 14.0 + 21.0)) - 0.5) * 0.04;
+      m = maria(normalize(wp), 3.0 + (fbm(p * 9.0) - 0.5) * 2.4);
+      float mott = fbm(p * 11.0 + 5.0);
+      m *= 0.66 + 0.46 * mott; // 바다 안의 농담 (용암류마다 다른 현무암)
+      float hv = fbm(p * 5.0 + 11.0);
+      float tex = fbm(p * 22.0) - 0.5;
+      float fine = noise(p * 90.0) - 0.5;
+      vec3 high = uMoon * (0.82 + 0.16 * hv + tex * 0.2 + fine * 0.06);
+      vec3 mare = uMare * (0.9 + tex * 0.16 + (mott - 0.5) * 0.22);
+      alb = mix(high, mare, smoothstep(0.02, 1.0, m) * 0.92);
+      // 작은 신선한 크레이터 반점 (고지대에 많고 바다엔 드물게)
+      float spots = smoothstep(0.74, 0.95, noise(p * 60.0)) * 0.13 + smoothstep(0.8, 0.97, noise(p * 150.0 + 4.0)) * 0.1;
+      alb += uMoon * spots * (1.0 - 0.6 * m);
+      alb *= 1.0 + clamp(h, -0.6, 0.4) * 0.16 * uDetail;
+      // 광조와 밝은 크레이터
+      float ry = rays(p, sel(-43.3, -11.2), 38.0, 1.0) * 0.55 + rays(p, sel(9.6, -20.1), 16.0, 3.0) * 0.35 + rays(p, sel(8.1, -38.0), 9.0, 5.0) * 0.25;
+      alb += uMoon * ry * 0.22;
+      alb += uMoon * (blob(p, -43.3, -11.2, 1.2, 0.4) * 0.35 + blob(p, 9.6, -20.1, 1.3, 0.4) * 0.22 + blob(p, 23.7, -47.4, 0.6, 0.3) * 0.5);
+
+    }
 
     // Lommel–Seeliger: mu0/(mu0+mu) — 보름달이 원반 끝까지 고르게 밝음 (기하 법선 기준)
     vec3 ng = n;

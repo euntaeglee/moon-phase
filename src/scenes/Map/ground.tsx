@@ -86,6 +86,11 @@ export function BscStars({ eqj, uniforms }: { eqj: Mat3; uniforms: StarUniforms 
 
 /* ───────── 달 ───────── */
 export const MOON_D = 40000
+/** NASA SVS CGI Moon Kit (LRO LROC WAC 색 지도) — public/assets/CREDITS.md */
+const MOON_MAP_SM = 'assets/moon/lroc-1k.webp'
+const MOON_MAP_LG = 'assets/moon/lroc-4k.webp'
+/** 지도 고지대(sRGB 177 ≈ 선형 0.447)를 --moon 토큰 밝기로 */
+const MAP_GAIN = 1 / 0.447
 
 export interface MoonProps {
   dir: THREE.Vector3
@@ -118,6 +123,9 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
           uRedden: { value: 0 },
           uOpacity: { value: 1 },
           uDetail: { value: 0 },
+          uMap: { value: null as THREE.Texture | null },
+          uHasMap: { value: 0 },
+          uMapGain: { value: MAP_GAIN },
         },
         transparent: true,
         depthWrite: false,
@@ -136,6 +144,33 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
     [],
   )
   useEffect(() => () => (mats.moon.dispose(), mats.glow.dispose()), [mats])
+  // NASA LRO 지도: 작은 것(56KB) 먼저, 큰 것(1MB)으로 교체. 실패하면 절차적 표면 그대로
+  useEffect(() => {
+    let live = true
+    const loader = new THREE.TextureLoader()
+    const owned: THREE.Texture[] = []
+    const use = (url: string, then?: () => void) =>
+      loader.load(
+        url,
+        (tex) => {
+          owned.push(tex)
+          if (!live) return
+          tex.colorSpace = THREE.SRGBColorSpace
+          tex.wrapS = THREE.RepeatWrapping
+          tex.anisotropy = 4
+          mats.moon.uniforms.uMap.value = tex
+          mats.moon.uniforms.uHasMap.value = 1
+          then?.()
+        },
+        undefined,
+        () => then?.(),
+      )
+    use(MOON_MAP_SM, () => use(MOON_MAP_LG))
+    return () => {
+      live = false
+      owned.forEach((t) => t.dispose())
+    }
+  }, [mats])
   const u = mats.moon.uniforms
   u.uSunDir.value.copy(sunDir)
   u.uEarthshine.value = 0.02 + 0.12 * (1 - illumination) ** 2

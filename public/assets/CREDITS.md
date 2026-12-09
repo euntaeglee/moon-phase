@@ -27,3 +27,7 @@
 ## 공유 이미지·앱 아이콘
 - `public/og.jpg` — 이 사이트 자체 렌더(서울, 2026-12-23 월출 직후) 캡처 + 타이틀. 지도 데이터 © OpenStreetMap contributors / OpenFreeMap, 지형 AWS Terrain Tiles
 - `public/icon-192.png`, `icon-512.png` — `favicon.svg`(직접 제작)를 래스터화
+
+## 달 표면 지도
+- `public/assets/moon/lroc-4k.webp`, `lroc-1k.webp` — NASA's Scientific Visualization Studio, **CGI Moon Kit** (https://svs.gsfc.nasa.gov/4720), LRO LROC WAC 색 지도 `lroc_color_poles_4k.tif`. NASA 공개 자료(퍼블릭 도메인). webp로 변환·축소. Credit: NASA's Scientific Visualization Studio / LRO
+- 지도를 못 불러오면 셰이더의 절차적 표면(실제 바다 위치 근사)으로 폴백
