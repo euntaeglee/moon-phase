@@ -972,10 +972,22 @@ function Rig(props: RigProps) {
       el.style.cursor = locked() ? 'none' : 'grab'
       document.body.classList.toggle('fps-lock', locked())
     }
+    // 잠금 해제: Esc(브라우저 기본) 외에 화면 다시 클릭·Tab·창 전환에도 — 마우스가 갇히지 않게
+    const unlock = () => {
+      if (locked()) document.exitPointerLock()
+    }
+    const unlockKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Tab') unlock()
+    }
     document.addEventListener('mousemove', lockMove)
     document.addEventListener('pointerlockchange', lockChange)
+    window.addEventListener('keydown', unlockKey)
+    window.addEventListener('blur', unlock)
     const down = (e: PointerEvent) => {
-      if (locked()) return
+      if (locked()) {
+        unlock()
+        return
+      }
       if (e.pointerType === 'mouse' && e.button === 0 && el.requestPointerLock) {
         touch()
         stopGyro()
@@ -1084,6 +1096,8 @@ function Rig(props: RigProps) {
     return () => {
       document.removeEventListener('mousemove', lockMove)
       document.removeEventListener('pointerlockchange', lockChange)
+      window.removeEventListener('keydown', unlockKey)
+      window.removeEventListener('blur', unlock)
       if (locked()) document.exitPointerLock()
       document.body.classList.remove('fps-lock')
       window.removeEventListener('keyup', keyUp)

@@ -147,7 +147,8 @@ const ko = {
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
-    hint: '클릭하면 마우스로 둘러보기 (Esc 해제) · WASD·방향키로 걷기 (Shift 달리기) · 스크롤로 망원 줌',
+    hint: '클릭하면 마우스로 둘러보기 (Esc·다시 클릭으로 해제) · WASD·방향키로 걷기 (Shift 달리기) · 스크롤로 망원 줌',
+    unlock: '마우스 풀기: Esc 또는 클릭',
     hintTouch: '드래그해서 둘러보기 · 두 손가락으로 망원 줌',
     emphasis: '강조 2.5×',
     realSize: '실제 크기',

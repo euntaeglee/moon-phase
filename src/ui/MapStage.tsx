@@ -353,6 +353,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               <span>{t.ground.toMap}</span>
             </button>
           </div>
+          <p className="fps-unlock" aria-hidden>{t.ground.unlock}</p>
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
           <TimeScrubber />
           <div className="ground-controls">

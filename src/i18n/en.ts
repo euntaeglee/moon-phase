@@ -144,7 +144,8 @@ const en: Dict = {
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
-    hint: 'Click to look with the mouse (Esc to release) · WASD / arrow keys to walk (Shift to run) · scroll to zoom',
+    hint: 'Click to look with the mouse (Esc or click again to release) · WASD / arrow keys to walk (Shift to run) · scroll to zoom',
+    unlock: 'Release mouse: Esc or click',
     hintTouch: 'Drag to look around · pinch for telescope zoom',
     emphasis: 'Enhanced 2.5×',
     realSize: 'True size',
