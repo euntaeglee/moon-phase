@@ -116,6 +116,8 @@ const TOP_H = 2300
 const EXIT_DIST = 15000
 /** 지도 최소 거리(m) — 여기서 더 스크롤하면 하강 */
 const MAP_MIN = 120
+/** 지도 휠 줌: 스크롤 1px당 거리 비율(로그) — 지구본과 같은 느낌으로 스크롤한 만큼 다가감 (고정 5%/이벤트였던 기본 줌 대체) */
+const MAP_ZOOM_K = 0.0026
 /** 버튼으로 하강할 때 걸리는 시간 (스크롤 하강은 사용자 속도) */
 const DESCENT_S = 4.6
 /** 지도 최소 거리에서 이만큼 더 스크롤하면 하강 시작 */
@@ -731,6 +733,7 @@ function Rig(props: RigProps) {
   /** 스크롤로 하강을 시작했는지 (자동 재생 대신 사용자 스크롤을 따름) */
   const scrollStart = useRef(false)
   const push = useRef({ v: 0, t: 0, near: false })
+  const zoomGoal = useRef<number | null>(null)
   const exited = useRef(false)
   const landed = useRef(false)
 
@@ -837,6 +840,11 @@ function Rig(props: RigProps) {
         d.goal = THREE.MathUtils.clamp(d.goal + v * DESCENT_PER_PX, -0.02, 1)
         return
       }
+      const c = controls.current
+      if (v !== 0 && c && !enter.current) {
+        const d0 = zoomGoal.current ?? camera.position.distanceTo(c.target)
+        zoomGoal.current = THREE.MathUtils.clamp(d0 * Math.exp(-v * MAP_ZOOM_K), MAP_MIN, EXIT_DIST * 1.2)
+      }
       if (v <= 0) {
         P.v = Math.max(0, P.v + v * 2)
         return
@@ -850,7 +858,10 @@ function Rig(props: RigProps) {
         onDescendAt(controls.current.target.x, controls.current.target.z)
       }
     }
-    const wheel = (e: WheelEvent) => add(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY))
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      add(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY))
+    }
     const pts = new Map<number, { x: number; y: number }>()
     let pinch = 0
     const down = (e: PointerEvent) => pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -870,7 +881,7 @@ function Rig(props: RigProps) {
       pts.delete(e.pointerId)
       pinch = 0
     }
-    el.addEventListener('wheel', wheel, { passive: true })
+    el.addEventListener('wheel', wheel, { passive: false })
     el.addEventListener('pointerdown', down)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
@@ -1267,6 +1278,15 @@ function Rig(props: RigProps) {
 
     // 아주 멀리 축소 → 지구본으로
     if (mode === 'map' && !en && c) {
+      // 휠 줌 목표 거리로 부드럽게 (로그 공간 보간)
+      const zg = zoomGoal.current
+      if (zg !== null) {
+        const d = camera.position.distanceTo(c.target)
+        const ld = Math.log(d) + (Math.log(zg) - Math.log(d)) * (1 - Math.exp(-dt * 9))
+        tmp.copy(camera.position).sub(c.target).setLength(Math.exp(ld))
+        camera.position.copy(c.target).add(tmp)
+        if (Math.abs(Math.log(zg / d)) < 1e-3) zoomGoal.current = null
+      }
       const dist = camera.position.distanceTo(c.target)
       {
         const P = push.current
@@ -1306,8 +1326,11 @@ function Rig(props: RigProps) {
       minDistance={MAP_MIN}
       maxDistance={EXIT_DIST * 1.15}
       maxPolarAngle={1.05}
-      zoomSpeed={1.15}
-      onStart={() => (enter.current = null)}
+      enableZoom={false}
+      onStart={() => {
+        enter.current = null
+        zoomGoal.current = null
+      }}
     />
   )
 }
