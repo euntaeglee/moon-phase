@@ -12,10 +12,12 @@ const LATLON = /* glsl */ `
 export const oceanVert = /* glsl */ `
   varying vec3 vN;
   varying vec3 vWorld;
+  varying vec3 vView;
   void main() {
     vN = normalize(position);
     vec4 w = modelMatrix * vec4(position, 1.0);
     vWorld = w.xyz;
+    vView = transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz); // 몸체 좌표 시선 (지구 그룹이 자전각만큼 회전)
     gl_Position = projectionMatrix * viewMatrix * w;
   }
 `
@@ -30,6 +32,7 @@ export const oceanFrag = /* glsl */ `
   uniform float uGrid;
   varying vec3 vN;
   varying vec3 vWorld;
+  varying vec3 vView;
   ${LATLON}
 
   float gridLine(float a, float stepRad) {
@@ -40,7 +43,7 @@ export const oceanFrag = /* glsl */ `
 
   void main() {
     vec3 n = normalize(vN);
-    vec3 v = normalize(cameraPosition - vWorld);
+    vec3 v = normalize(vView);
     float d = dot(n, uSun);
     float day = smoothstep(-0.10, 0.14, d);
 
@@ -88,7 +91,7 @@ export const dotsVert = /* glsl */ `
     vDay = smoothstep(-0.10, 0.14, d);
     vBand = exp(-pow((d + 0.05) / 0.05, 2.0));
     vec4 w = modelMatrix * vec4(position, 1.0);
-    vFacing = dot(n, normalize(cameraPosition - w.xyz));
+    vFacing = dot(n, normalize(transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz)));
     vInland = aInland;
     vec4 mv = viewMatrix * w;
     gl_Position = projectionMatrix * mv;
@@ -132,10 +135,12 @@ export const dotsFrag = /* glsl */ `
 export const landVert = /* glsl */ `
   varying vec3 vN;
   varying vec3 vWorld;
+  varying vec3 vView;
   void main() {
     vN = normalize(position);
     vec4 w = modelMatrix * vec4(position, 1.0);
     vWorld = w.xyz;
+    vView = transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz); // 몸체 좌표 시선 (지구 그룹이 자전각만큼 회전)
     gl_Position = projectionMatrix * viewMatrix * w;
   }
 `
@@ -149,6 +154,7 @@ export const landFrag = /* glsl */ `
   uniform float uFill;    // 0 = 도트 격자, 1 = 육지 면 + 해안선 (확대할수록)
   varying vec3 vN;
   varying vec3 vWorld;
+  varying vec3 vView;
 
   const float PI = 3.141592653589793;
   const float DEG = 0.017453292519943295;
@@ -204,7 +210,7 @@ export const landFrag = /* glsl */ `
     float band = exp(-pow((sd + 0.05) / 0.05, 2.0));
     vec3 col = mix(uCool * 0.42, uMoon * 0.80, day);
     col = mix(col, uDusk, band * 0.38);
-    float facing = dot(n, normalize(cameraPosition - vWorld));
+    float facing = dot(n, normalize(vView));
     a *= smoothstep(0.0, 0.28, facing);
     a *= mix(0.6, 1.0, day);
     gl_FragColor = vec4(col, a);

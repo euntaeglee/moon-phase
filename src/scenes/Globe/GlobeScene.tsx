@@ -82,6 +82,9 @@ export interface GlobeFlight {
 export const MIN_DIST = 1.006
 /** 최소 거리에서 이만큼 더 스크롤(휠 델타 누적)하면 지도로 — 자동 진입 없음, 사용자가 계속 밀어야 함 */
 const DIVE_WHEEL = 110
+/** 이 고도(지구 반지름 단위)보다 가까우면 카메라가 자전을 완전히 따라가고, CORO_FAR부터는 안 따라감 */
+const CORO_NEAR = 0.8
+const CORO_FAR = 3.2
 const FLY_IN_DIST = 1.025
 const FLY_OUT_FROM = 1.3
 
@@ -665,6 +668,25 @@ function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlig
       O.far = far
       onFar?.(far, Math.min(1, O.v / OUT_WHEEL))
     }
+  })
+
+  // 지구와 함께 돌기: 가까이 갈수록 카메라가 자전을 따라가 화면 속 지점이 멈춰 있음 → 원하는 곳으로 들어가기 쉬움.
+  // 멀리선 그대로 두어 자전이 보임. 비행 중엔 출발·도착점도 지구와 함께 돌려 목표를 놓치지 않게
+  const lastRot = useRef(rot)
+  useFrame(() => {
+    const dr = rotRef.current - lastRot.current
+    lastRot.current = rotRef.current
+    if (!dr) return
+    const a = anim.current
+    if (a) {
+      a.from.applyAxisAngle(Y_AXIS, dr)
+      a.to.applyAxisAngle(Y_AXIS, dr)
+      return
+    }
+    const w = 1 - THREE.MathUtils.smoothstep(camera.position.length() - 1, CORO_NEAR, CORO_FAR)
+    if (w <= 0) return
+    camera.position.applyAxisAngle(Y_AXIS, dr * w)
+    controls.current?.update()
   })
 
   useFrame((_, dt) => {
