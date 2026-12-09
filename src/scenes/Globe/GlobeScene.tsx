@@ -421,6 +421,8 @@ interface RigProps {
   onFlightDone?: () => void
   onDive?: (lat: number, lon: number) => void
   onNear?: (near: boolean, push: number) => void
+  /** 달 궤도 고리의 회전(−항성시, rad) — 카메라도 같이 돌려 고리·달은 우주에 고정, 지구가 자전해 보이게 */
+  spin: number
 }
 
 interface Anim {
@@ -437,7 +439,7 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear }: RigProps) {
+function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear, spin }: RigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
   const { camera, size, gl } = useThree()
   // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
@@ -563,6 +565,18 @@ function CameraRig({ target, reducedMotion, flight, onFlightDone, onDive, onNear
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl, camera])
+
+  // 관성 시점: 시간이 흐르면(재생·스크럽) 카메라를 지구 자전축으로 −자전만큼 돌림 → 달은 고리를 따라 돌고 지구가 돈다
+  const lastSpin = useRef(spin)
+  const Y = useMemo(() => new THREE.Vector3(0, 1, 0), [])
+  useFrame(() => {
+    let d = spin - lastSpin.current
+    lastSpin.current = spin
+    d -= Math.PI * 2 * Math.round(d / (Math.PI * 2))
+    if (!d || anim.current || diving.current) return
+    camera.position.applyAxisAngle(Y, d)
+    controls.current?.update()
+  })
 
   useFrame((_, dt) => {
     const c = controls.current
@@ -694,7 +708,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
           { el: labels.moon, pos: moonPos },
         ]}
       />
-      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} />
+      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} />
       <ViewOffset />
       {mask !== undefined && <Ready onReady={onReady} />}
     </>

@@ -11,14 +11,19 @@ import earcut from 'earcut'
 import Pbf from 'pbf'
 import { type Origin, type TileId, tileFracToLonLat, toLocal } from './tileMath'
 
-export type Detail = 'high' | 'low'
+/** high = z14 전부(건물 포함) · mid = z13 골목 빼고 · low = z12 큰길만 */
+export type Detail = 'high' | 'mid' | 'low'
 
 export interface TileMesh {
   key: string
   /** [x,z] 삼각형 */
   water: Float32Array
   green: Float32Array
+  /** 녹지 정점별 종류: 0 풀·공원 · 1 숲 · 2 밭 · 3 습지 */
+  greenKind: Float32Array
   roads: Float32Array
+  /** 도로 정점별 [가로(−1~1), 길이 방향 거리(m)] — 차선·가장자리 선 */
+  roadUV: Float32Array
   /** 도로 정점별 중요도 0(골목)~1(고속도로), 수로는 -1 */
   roadRank: Float32Array
   /** 건물 [x,y,z] 삼각형 (y: 0=바닥, 1=꼭대기) */
@@ -48,6 +53,8 @@ const ROAD: Record<string, [number, number]> = {
   transit: [3, 0.35],
 }
 const LOW_DETAIL_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary'])
+const MID_SKIP_ROADS = new Set(['service', 'track', 'path'])
+const GREEN_KIND: Record<string, number> = { wood: 1, forest: 1, farmland: 2, wetland: 3 }
 const GREEN_LANDCOVER = new Set(['wood', 'grass', 'farmland', 'wetland'])
 const GREEN_LANDUSE = new Set(['cemetery', 'pitch', 'park', 'garden', 'playground'])
 
@@ -88,8 +95,9 @@ export function triangulate(poly: Pt[][], out: number[]): void {
 }
 
 /** 폴리라인 → 폭 w 띠(사각형 + 끝을 w/2 연장해 이음매 메움) */
-export function stroke(line: Pt[], w: number, rank: number, out: number[], ranks: number[]): void {
+export function stroke(line: Pt[], w: number, rank: number, out: number[], ranks: number[], uv?: number[]): void {
   const h = w / 2
+  let along = 0
   for (let i = 0; i + 1 < line.length; i++) {
     const [ax, az] = line[i]
     const [bx, bz] = line[i + 1]
@@ -107,6 +115,12 @@ export function stroke(line: Pt[], w: number, rank: number, out: number[], ranks
     const ez = bz + uz * h * 0.5
     out.push(sx + px, sz + pz, sx - px, sz - pz, ex + px, ez + pz, ex + px, ez + pz, sx - px, sz - pz, ex - px, ez - pz)
     for (let k = 0; k < 6; k++) ranks.push(rank)
+    if (uv) {
+      const a0 = along - h * 0.5
+      const a1 = along + len + h * 0.5
+      uv.push(1, a0, -1, a0, 1, a1, 1, a1, -1, a0, -1, a1)
+    }
+    along += len
   }
 }
 
@@ -173,8 +187,10 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
   const vt = new VectorTile(new Pbf(new Uint8Array(buf)))
   const water: number[] = []
   const green: number[] = []
+  const greenKind: number[] = []
   const roads: number[] = []
   const ranks: number[] = []
+  const roadUV: number[] = []
   const b = { pos: [] as number[], nrm: [] as number[], hgt: [] as number[], ctr: [] as number[] }
   let buildingCount = 0
 
@@ -191,16 +207,19 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
 
   const addGreen = (f: VectorTileFeature) => {
     if (f.type !== 3) return
+    const kind = GREEN_KIND[String(f.properties.class)] ?? 0
+    const n0 = green.length
     for (const p of featurePolys(f, tile, origin)) triangulate(p, green)
+    for (let i = n0; i < green.length; i += 2) greenKind.push(kind)
   }
   each('park', addGreen)
   each('landcover', (f) => GREEN_LANDCOVER.has(String(f.properties.class)) && addGreen(f))
-  if (detail === 'high') each('landuse', (f) => GREEN_LANDUSE.has(String(f.properties.class)) && addGreen(f))
+  if (detail !== 'low') each('landuse', (f) => GREEN_LANDUSE.has(String(f.properties.class)) && addGreen(f))
 
   each('waterway', (f) => {
     if (f.type !== 2 || f.properties.brunnel === 'tunnel') return
     const w = f.properties.class === 'river' ? 14 : 4
-    for (const line of featureRings(f, tile, origin)) stroke(line, w, -1, roads, ranks)
+    for (const line of featureRings(f, tile, origin)) stroke(line, w, -1, roads, ranks, roadUV)
   })
 
   each('transportation', (f) => {
@@ -209,9 +228,10 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     const spec = ROAD[cls]
     if (!spec) return
     if (detail === 'low' && !LOW_DETAIL_ROADS.has(cls)) return
+    if (detail === 'mid' && MID_SKIP_ROADS.has(cls)) return
     if (f.properties.brunnel === 'tunnel') return
     const [w, rank] = spec
-    for (const line of featureRings(f, tile, origin)) stroke(line, w, rank, roads, ranks)
+    for (const line of featureRings(f, tile, origin)) stroke(line, w, rank, roads, ranks, roadUV)
   })
 
   if (detail === 'high') {
@@ -232,7 +252,9 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     key: `${tile.z}/${tile.x}/${tile.y}`,
     water: new Float32Array(water),
     green: new Float32Array(green),
+    greenKind: new Float32Array(greenKind),
     roads: new Float32Array(roads),
+    roadUV: new Float32Array(roadUV),
     roadRank: new Float32Array(ranks),
     bPos: new Float32Array(b.pos),
     bNormal: new Float32Array(b.nrm),
@@ -243,5 +265,5 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
 }
 
 export function transferables(m: TileMesh): ArrayBuffer[] {
-  return [m.water, m.green, m.roads, m.roadRank, m.bPos, m.bNormal, m.bHeight, m.bCenter].map((a) => a.buffer as ArrayBuffer)
+  return [m.water, m.green, m.greenKind, m.roads, m.roadUV, m.roadRank, m.bPos, m.bNormal, m.bHeight, m.bCenter].map((a) => a.buffer as ArrayBuffer)
 }

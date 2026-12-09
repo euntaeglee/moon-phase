@@ -12,6 +12,17 @@
   --cool: #7fa6c9;       /* 지도 선, 보조 데이터 */
   --mare: #8d8a84;       /* 달 바다(현무암) — 달 셰이더 */
   --earthshine: #5f7896; /* 지구조 — 달 어두운 면 */
+  /* 1인칭 지면·건물 재질 (셰이더, tokens.ts와 같게) */
+  --grass: #5d7a55;
+  --forest: #3c5340;
+  --field: #8a8760;
+  --asphalt: #2b3039;
+  --paving: #7f7c74;
+  --facade-concrete: #a6a49d;
+  --facade-sand: #b8a68a;
+  --facade-brick: #8c6b5a;
+  --facade-glass: #6e879f;
+  --facade-white: #d3d1ca;
 
   --font-display: 'Instrument Serif', 'Noto Serif KR Subset', serif;
   --font-display-ko: 'Noto Serif KR Subset', 'Instrument Serif', serif;

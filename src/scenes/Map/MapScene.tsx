@@ -39,7 +39,7 @@ import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
 import { CLEAR, type Weather } from '../../data/weather'
 import { BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
 import { dayFactor, skyColors } from './sky'
-import { type TileGeoms, innerRect, useTiles } from './useTiles'
+import { FEATHER, type Level, type TileGeoms, levelRect, useTiles } from './useTiles'
 
 type V3 = [number, number, number]
 
@@ -170,6 +170,17 @@ function useShared() {
       uMoon: { value: C(TOKENS.moon) },
       uHalo: { value: C(TOKENS.halo) },
       uDusk: { value: C(TOKENS.dusk) },
+      uGrass: { value: C(TOKENS.grass) },
+      uForest: { value: C(TOKENS.forest) },
+      uField: { value: C(TOKENS.field) },
+      uAsphalt: { value: C(TOKENS.asphalt) },
+      uPaving: { value: C(TOKENS.paving) },
+      uFacade0: { value: C(TOKENS.facadeConcrete) },
+      uFacade1: { value: C(TOKENS.facadeSand) },
+      uFacade2: { value: C(TOKENS.facadeBrick) },
+      uFacade3: { value: C(TOKENS.facadeGlass) },
+      uFacade4: { value: C(TOKENS.facadeWhite) },
+      uFeather: { value: FEATHER },
     }),
     [],
   )
@@ -180,7 +191,7 @@ function flatMaterial(frag: string, shared: Shared, y: number, extra: Record<str
   return new THREE.ShaderMaterial({
     vertexShader: flatVert,
     fragmentShader: frag,
-    uniforms: { ...shared, uY: { value: y }, uInner: { value: new THREE.Vector4(1, 1, -1, -1) }, ...extra },
+    uniforms: { ...shared, uY: { value: y }, uInner: { value: new THREE.Vector4(1, 1, -1, -1) }, uOwn: { value: new THREE.Vector4(1, 1, -1, -1) }, ...extra },
     transparent,
     depthWrite: false,
     depthTest: false,
@@ -190,23 +201,30 @@ function flatMaterial(frag: string, shared: Shared, y: number, extra: Record<str
 }
 
 /* ───────── 타일 레이어 ───────── */
-function TileLayers({ tiles, shared, inner }: { tiles: TileGeoms[]; shared: Shared; inner: THREE.Vector4 }) {
+export type LevelRects = Record<Level, THREE.Vector4>
+const OFF = new THREE.Vector4(1, 1, -1, -1)
+
+function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shared; rects: LevelRects }) {
   const mats = useMemo(() => {
-    const mk = (frag: string, masked: boolean) => {
+    // 층마다: 자기 사각형 밖으로 사라지고(uOwn), 더 상세한 층 안쪽에선 사라짐(uInner)
+    const masks: Record<Level, [THREE.Vector4, THREE.Vector4]> = {
+      high: [rects.high, OFF],
+      mid: [rects.mid, rects.high],
+      low: [OFF, rects.mid],
+    }
+    const mk = (frag: string, lv: Level) => {
       const m = flatMaterial(frag, shared, 0)
-      if (masked) m.uniforms.uInner = { value: inner }
+      m.uniforms.uOwn = { value: masks[lv][0] }
+      m.uniforms.uInner = { value: masks[lv][1] }
       return m
     }
+    const set = (lv: Level) => ({ water: mk(waterFrag, lv), green: mk(greenFrag, lv), roads: mk(roadFrag, lv) })
     // transparent 큐에 넣어 평면 레이어(깊이 검사 없음) 다음에 그려지게 — 불투명하게 보임
-    const building = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: buildingFrag, uniforms: shared, transparent: true, depthWrite: true, side: THREE.DoubleSide })
-    return {
-      high: { water: mk(waterFrag, false), green: mk(greenFrag, false), roads: mk(roadFrag, false) },
-      low: { water: mk(waterFrag, true), green: mk(greenFrag, true), roads: mk(roadFrag, true) },
-      building,
-    }
-  }, [shared, inner])
+    const building = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: buildingFrag, uniforms: { ...shared, uOwn: { value: rects.high } }, transparent: true, depthWrite: true, side: THREE.DoubleSide })
+    return { high: set('high'), mid: set('mid'), low: set('low'), building }
+  }, [shared, rects])
   useEffect(() => () => {
-    for (const set of [mats.high, mats.low]) for (const m of Object.values(set)) m.dispose()
+    for (const set of [mats.high, mats.mid, mats.low]) for (const m of Object.values(set)) m.dispose()
     mats.building.dispose()
   }, [mats])
 
@@ -222,7 +240,7 @@ function TileLayers({ tiles, shared, inner }: { tiles: TileGeoms[]; shared: Shar
               geometry={t[k]!}
               material={mats[t.detail][k]}
               frustumCulled={false}
-              renderOrder={order[k] + (t.detail === 'high' ? 10 : 0)}
+              renderOrder={order[k] + (t.detail === 'high' ? 10 : t.detail === 'mid' ? 5 : 0)}
               raycast={() => null}
             />
           ) : null,
@@ -1101,9 +1119,9 @@ function World(props: MapSceneProps) {
     moonScaleRef.current += (moonScale - moonScaleRef.current) * (1 - Math.exp(-dt * 5))
   })
 
-  const inner = useMemo(() => {
-    const [a, b, c, d] = innerRect(origin)
-    return new THREE.Vector4(a, b, c, d)
+  const rects = useMemo<LevelRects>(() => {
+    const v = (lv: Level) => new THREE.Vector4(...levelRect(origin, lv))
+    return { high: v('high'), mid: v('mid'), low: v('low') }
   }, [origin])
 
   const pin = useMemo(() => {
@@ -1150,7 +1168,8 @@ function World(props: MapSceneProps) {
     // 가까운 능선은 잉크, 먼 능선은 지평선 하늘색으로 (대기 원근)
     const fogC = skyColors(sky.sunAlt)[1]
     const day = shared.uDay.value
-    ridgeColors.near.copy(shared.uInk0.value).lerp(shared.uInk2.value, 0.35 + 0.4 * day).lerp(fogC, 0.12 + 0.25 * day)
+    // 낮엔 가까운 산이 숲빛 (산·하늘·도시가 구분되게)
+    ridgeColors.near.copy(shared.uInk0.value).lerp(shared.uInk2.value, 0.35 + 0.4 * day).lerp(shared.uForest.value, 0.75 * day).lerp(fogC, 0.1 + 0.14 * day)
     ridgeColors.far.copy(fogC).lerp(shared.uInk1.value, 0.28 - 0.18 * day)
   }
   const moonDir = useMemo(() => new THREE.Vector3(...sky.moonDir), [sky.moonDir])
@@ -1225,7 +1244,7 @@ function World(props: MapSceneProps) {
           onPick(ll.lat, ll.lon)
         }}
       />
-      <TileLayers tiles={tiles} shared={shared} inner={inner} />
+      <TileLayers tiles={tiles} shared={shared} rects={rects} />
       <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} />
       <Beam az={moonAz} color={TOKENS.halo} opacity={sky.below ? 0.8 : 1} dashed={sky.below} pin={pin} scaleRef={scaleRef} />
       <Compass pin={pin} scaleRef={scaleRef} />
