@@ -354,6 +354,8 @@ function LabelTracker({ items }: { items: { el: RefObject<HTMLElement | null>; p
   const sphere = useMemo(() => new THREE.Sphere(new THREE.Vector3(), 1), [])
   const hit = useMemo(() => new THREE.Vector3(), [])
   useFrame(() => {
+    // 이번 프레임에 움직인 카메라의 역행렬로 (안 그러면 한 프레임 늦게 따라가 스크롤 중 글씨가 떨림)
+    camera.updateMatrixWorld()
     for (const it of items) {
       const el = it.el.current
       if (!el) continue
@@ -371,7 +373,7 @@ function LabelTracker({ items }: { items: { el: RefObject<HTMLElement | null>; p
         ray.direction.normalize()
         if (ray.intersectSphere(sphere, hit) && hit.distanceTo(camera.position) < dist) vis = 0
       }
-      el.style.transform = `translate3d(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px, 0)`
+      el.style.transform = `translate3d(${(((v.x + 1) / 2) * size.width).toFixed(1)}px, ${(((1 - v.y) / 2) * size.height).toFixed(1)}px, 0)`
       el.style.opacity = String(vis)
     }
   })
@@ -668,7 +670,7 @@ function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlig
       O.far = far
       onFar?.(far, Math.min(1, O.v / OUT_WHEEL))
     }
-  })
+  }, -1)
 
   // 지구와 함께 돌기: 가까이 갈수록 카메라가 자전을 따라가 화면 속 지점이 멈춰 있음 → 원하는 곳으로 들어가기 쉬움.
   // 멀리선 그대로 두어 자전이 보임. 비행 중엔 출발·도착점도 지구와 함께 돌려 목표를 놓치지 않게
@@ -687,7 +689,7 @@ function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlig
     if (w <= 0) return
     camera.position.applyAxisAngle(Y_AXIS, dr * w)
     controls.current?.update()
-  })
+  }, -1)
 
   useFrame((_, dt) => {
     const c = controls.current
@@ -754,7 +756,7 @@ function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlig
       anim.current = null
       a.done?.()
     }
-  })
+  }, -1)
 
   return (
     <OrbitControls

@@ -593,6 +593,7 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
     () => ({ dir: new THREE.Vector3(), c: new THREE.Vector3(), m: new THREE.Matrix4(), inv: new THREE.Matrix4(), zero: new THREE.Vector3(), yAxis: new THREE.Vector3(0, 1, 0), zAxis: new THREE.Vector3(0, 0, 1) }),
     [],
   )
+  // 카메라를 먼저 옮기고(priority −1) 해·지구·토끼·HUD가 그 뒤에 따라가게
   useFrame((st, rawDt) => {
     const dt = Math.min(rawDt, 0.05)
     const s = computeSky()
@@ -750,7 +751,7 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
         earthScreen: { x: sx, y: sy, on, angle: Math.atan2(sy, sx), rpx: ((6371 / s.earthKm) / Math.tan((cam.fov * DEG) / 2)) * (gl.domElement.clientHeight / 2) },
       })
     }
-  })
+  }, -1)
 
   // 배경은 검정 — 진공
   useEffect(() => {

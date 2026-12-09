@@ -1129,6 +1129,7 @@ function Rig(props: RigProps) {
   const tmp = useMemo(() => new THREE.Vector3(), [])
   const look = useMemo(() => new THREE.Vector3(), [])
 
+  // 카메라를 움직이는 프레임은 라벨·표식 계산보다 먼저 (priority −1) — 스크롤·이동 중 글씨 떨림 방지
   useFrame((_, dt) => {
     shared.uTime.value += dt
     const day = shared.uDay.value
@@ -1291,7 +1292,7 @@ function Rig(props: RigProps) {
         camera.position.sub(tmp)
       }
     }
-  })
+  }, -1)
 
   // GROUND에선 지도 컨트롤을 아예 뗀다 (꺼져 있어도 update()가 카메라를 target에서 minDistance로 밀어냄)
   if (mode === 'ground') return null
