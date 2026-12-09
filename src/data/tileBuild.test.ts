@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyRings, extrude, signedArea, stroke, triangulate } from './tileBuild'
+import { classifyRings, extrude, signedArea, stroke, triangulate, scatterTrees, streetTrees } from './tileBuild'
 
 type Pt = [number, number]
 const square = (x: number, y: number, s: number): Pt[] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
@@ -41,5 +41,38 @@ describe('tile geometry', () => {
     expect(b.nrm.slice(0, 3)).toEqual([0, 0, -1])
     expect(b.hgt.slice(0, 2)).toEqual([0, 30])
     expect(b.ctr.slice(0, 2)).toEqual([5, 5])
+  })
+})
+
+describe('나무 배치', () => {
+  const all = () => true
+  it('면적 × 밀도만큼, 삼각형 안에 심는다', () => {
+    const out: number[] = []
+    // 100×100 정사각형 = 삼각형 2개, 1/100 m² → 약 100그루
+    scatterTrees([0, 0, 100, 0, 100, 100, 0, 0, 100, 100, 0, 100], 0, 1 / 100, out, all)
+    expect(out.length / 4).toBeGreaterThan(90)
+    expect(out.length / 4).toBeLessThan(110)
+    for (let i = 0; i < out.length; i += 4) {
+      expect(out[i]).toBeGreaterThanOrEqual(0)
+      expect(out[i]).toBeLessThanOrEqual(100)
+      expect(out[i + 1]).toBeGreaterThanOrEqual(0)
+      expect(out[i + 1]).toBeLessThanOrEqual(100)
+    }
+  })
+  it('같은 입력이면 같은 숲 (결정적)', () => {
+    const a: number[] = [], b: number[] = []
+    scatterTrees([0, 0, 50, 0, 0, 50], 0, 1 / 20, a, all)
+    scatterTrees([0, 0, 50, 0, 0, 50], 0, 1 / 20, b, all)
+    expect(a).toEqual(b)
+  })
+  it('가로수는 도로 양옆 간격마다, 경계 밖은 뺀다', () => {
+    const out: number[] = []
+    streetTrees([[0, 0], [100, 0]], 6, 10, out, all)
+    const n = out.length / 4
+    expect(n).toBeGreaterThan(14) // 10개 × 2줄, 약 12% 생략
+    for (let i = 0; i < out.length; i += 4) expect(Math.abs(out[i + 1])).toBeCloseTo(6)
+    const half: number[] = []
+    streetTrees([[0, 0], [100, 0]], 6, 10, half, (_x, z) => z > 0)
+    expect(half.length / 4).toBeLessThan(n)
   })
 })

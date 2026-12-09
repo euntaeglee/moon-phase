@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import * as THREE from 'three'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { TileMesh } from '../../data/tileBuild'
 import { type Origin, type TileId, tileFracToLonLat, tilesAround, toLocal } from '../../data/tileMath'
 import { loadTile } from '../../data/tiles'
@@ -35,6 +36,43 @@ export interface TileGeoms {
   green: THREE.BufferGeometry | null
   roads: THREE.BufferGeometry | null
   buildings: THREE.BufferGeometry | null
+  trees: THREE.InstancedBufferGeometry | null
+}
+
+/** 나무 한 그루 원형 (높이 약 9m): 줄기 + 울퉁불퉁한 수관. aPart 0 줄기 · 1 수관 */
+let treeBase: THREE.BufferGeometry | null = null
+function getTreeBase(): THREE.BufferGeometry {
+  if (treeBase) return treeBase
+  const trunk = new THREE.CylinderGeometry(0.14, 0.22, 3.2, 5, 1, true).translate(0, 1.6, 0)
+  let crown: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 2)
+  crown.deleteAttribute('uv')
+  crown.deleteAttribute('normal')
+  crown = mergeVertices(crown)
+  const p = crown.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    // 몇 개의 큰 덩어리 + 잔물결 → 둥근 공이 아니라 잎 뭉치 실루엣
+    const bump = 1 + 0.16 * Math.sin(x * 3.1 + y * 1.7) * Math.cos(z * 2.9 - y * 2.3) + 0.07 * Math.sin(x * 7.3 + z * 6.1 + y * 5.7)
+    p.setXYZ(i, x * 2.7 * bump, y * 2.9 * bump * (y < 0 ? 0.7 : 1) + 5.6, z * 2.7 * bump)
+  }
+  crown.computeVertexNormals()
+  trunk.deleteAttribute('uv')
+  const tag = (g: THREE.BufferGeometry, v: number) => g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(v), 1))
+  tag(trunk, 0)
+  tag(crown, 1)
+  treeBase = mergeGeometries([trunk.toNonIndexed(), crown.toNonIndexed()])!
+  return treeBase
+}
+
+function treeGeom(arr: Float32Array): THREE.InstancedBufferGeometry | null {
+  if (!arr.length) return null
+  const base = getTreeBase()
+  const g = new THREE.InstancedBufferGeometry()
+  for (const k of ['position', 'normal', 'aPart']) g.setAttribute(k, base.getAttribute(k))
+  g.setAttribute('aTree', new THREE.InstancedBufferAttribute(arr, 4))
+  g.instanceCount = arr.length / 4
+  g.boundingSphere = FLAT_BOUNDS
+  return g
 }
 
 const FLAT_BOUNDS = new THREE.Sphere(new THREE.Vector3(), 1e5)
@@ -66,6 +104,7 @@ function toGeoms(m: TileMesh, detail: Level): TileGeoms {
     green: flat(m.green, m.greenKind),
     roads: flat(m.roads, m.roadRank, m.roadUV),
     buildings,
+    trees: detail === 'high' && m.trees ? treeGeom(m.trees) : null,
   }
 }
 
@@ -114,7 +153,7 @@ export function useTiles(origin: Origin | null): { tiles: TileGeoms[]; loaded: n
     }
     return () => {
       live = false
-      for (const g of made) for (const k of ['water', 'green', 'roads', 'buildings'] as const) g[k]?.dispose()
+      for (const g of made) for (const k of ['water', 'green', 'roads', 'buildings', 'trees'] as const) g[k]?.dispose()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin?.lat, origin?.lon])

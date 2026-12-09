@@ -34,6 +34,8 @@ export interface TileMesh {
   /** 정점별 건물 중심 [x,z] (m) — 솟아오름 스태거·시야 비우기 */
   bCenter: Float32Array
   buildingCount: number
+  /** 나무 [x, z, 크기, 시드] — 공원·숲 면에 흩뿌림 + 큰길 가로수 (상세 층만) */
+  trees: Float32Array
 }
 
 type Pt = [number, number]
@@ -57,6 +59,57 @@ const MID_SKIP_ROADS = new Set(['service', 'track', 'path'])
 const GREEN_KIND: Record<string, number> = { wood: 1, forest: 1, farmland: 2, wetland: 3 }
 const GREEN_LANDCOVER = new Set(['wood', 'grass', 'farmland', 'wetland'])
 const GREEN_LANDUSE = new Set(['cemetery', 'pitch', 'park', 'garden', 'playground'])
+/** 나무를 심는 녹지 클래스 → m²당 그루 수 */
+const TREE_DENSITY: Record<string, number> = { wood: 1 / 140, forest: 1 / 140, park: 1 / 260, garden: 1 / 220, cemetery: 1 / 500 }
+/** 가로수 심는 도로 → 간격(m) */
+const STREET_TREES: Record<string, number> = { primary: 9, secondary: 9, tertiary: 10, minor: 12 }
+const TREE_CAP = 3500
+
+/** 좌표 기반 결정적 난수 (같은 타일이면 항상 같은 숲) */
+export function rand2(x: number, z: number, k = 0): number {
+  let h = Math.imul(Math.floor(x * 10) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(Math.floor(z * 10) + k * 7919, 0xc2b2ae35)
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296
+}
+
+/** 삼각형 목록(tri: [x,z]×3 반복, start부터) 안에 면적 비례로 점을 흩뿌림 */
+export function scatterTrees(tri: number[], start: number, density: number, out: number[], inside: (x: number, z: number) => boolean, cap = TREE_CAP): void {
+  for (let i = start; i + 5 < tri.length && out.length / 4 < cap; i += 6) {
+    const [ax, az, bx, bz, cx, cz] = tri.slice(i, i + 6)
+    const area = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2
+    const want = area * density
+    let n = Math.floor(want) + (rand2(ax, az, 1) < want % 1 ? 1 : 0)
+    for (let k = 0; n > 0 && out.length / 4 < cap; k++, n--) {
+      let u = rand2(ax + k, az, 2), v = rand2(bx, bz + k, 3)
+      if (u + v > 1) { u = 1 - u; v = 1 - v }
+      const x = ax + (bx - ax) * u + (cx - ax) * v
+      const z = az + (bz - az) * u + (cz - az) * v
+      if (inside(x, z)) out.push(x, z, 0.8 + 0.5 * rand2(x, z, 4), rand2(z, x, 5))
+    }
+  }
+}
+
+/** 도로 양옆 off(m)에 spacing 간격으로 가로수 */
+export function streetTrees(line: Pt[], off: number, spacing: number, out: number[], inside: (x: number, z: number) => boolean, cap = TREE_CAP): void {
+  let carry = spacing * 0.5
+  for (let i = 0; i + 1 < line.length && out.length / 4 < cap; i++) {
+    const [ax, az] = line[i]
+    const [bx, bz] = line[i + 1]
+    const len = Math.hypot(bx - ax, bz - az)
+    if (len < 1e-6) continue
+    const ux = (bx - ax) / len, uz = (bz - az) / len
+    for (let d = carry; d < len; d += spacing) {
+      for (const sgn of [1, -1]) {
+        const x = ax + ux * d - uz * off * sgn
+        const z = az + uz * d + ux * off * sgn
+        if (inside(x, z) && rand2(x, z, 6) > 0.12) out.push(x, z, 0.62 + 0.25 * rand2(x, z, 7), rand2(z, x, 8))
+      }
+    }
+    carry = (carry - len) % spacing
+    if (carry < 0) carry += spacing
+  }
+}
 
 /** 링의 부호 면적 (MVT 좌표, y 아래로) — 외곽 링이 양수 */
 export function signedArea(ring: Pt[]): number {
@@ -193,6 +246,13 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
   const roadUV: number[] = []
   const b = { pos: [] as number[], nrm: [] as number[], hgt: [] as number[], ctr: [] as number[] }
   let buildingCount = 0
+  const trees: number[] = []
+  // 타일 경계(버퍼 제외) 안의 나무만 — 이웃 타일과 겹쳐 두 번 심지 않게
+  const [l0, t0] = tileFracToLonLat(tile.x, tile.y, tile.z)
+  const [l1, t1] = tileFracToLonLat(tile.x + 1, tile.y + 1, tile.z)
+  const [bx0, bz0] = toLocal(l0, t0, origin)
+  const [bx1, bz1] = toLocal(l1, t1, origin)
+  const inTile = (x: number, z: number) => x >= Math.min(bx0, bx1) && x < Math.max(bx0, bx1) && z >= Math.min(bz0, bz1) && z < Math.max(bz0, bz1)
 
   const each = (name: string, fn: (f: VectorTileFeature) => void) => {
     const layer = vt.layers[name]
@@ -211,6 +271,8 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     const n0 = green.length
     for (const p of featurePolys(f, tile, origin)) triangulate(p, green)
     for (let i = n0; i < green.length; i += 2) greenKind.push(kind)
+    const dens = TREE_DENSITY[String(f.properties.class)]
+    if (detail === 'high' && dens) scatterTrees(green, n0, dens, trees, inTile)
   }
   each('park', addGreen)
   each('landcover', (f) => GREEN_LANDCOVER.has(String(f.properties.class)) && addGreen(f))
@@ -231,7 +293,11 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     if (detail === 'mid' && MID_SKIP_ROADS.has(cls)) return
     if (f.properties.brunnel === 'tunnel') return
     const [w, rank] = spec
-    for (const line of featureRings(f, tile, origin)) stroke(line, w, rank, roads, ranks, roadUV)
+    const sp = STREET_TREES[cls]
+    for (const line of featureRings(f, tile, origin)) {
+      stroke(line, w, rank, roads, ranks, roadUV)
+      if (detail === 'high' && sp && f.properties.brunnel !== 'bridge') streetTrees(line, w / 2 + 1.6, sp, trees, inTile)
+    }
   })
 
   if (detail === 'high') {
@@ -261,9 +327,10 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     bHeight: new Float32Array(b.hgt),
     bCenter: new Float32Array(b.ctr),
     buildingCount,
+    trees: new Float32Array(trees),
   }
 }
 
 export function transferables(m: TileMesh): ArrayBuffer[] {
-  return [m.water, m.green, m.greenKind, m.roads, m.roadUV, m.roadRank, m.bPos, m.bNormal, m.bHeight, m.bCenter].map((a) => a.buffer as ArrayBuffer)
+  return [m.water, m.green, m.greenKind, m.roads, m.roadUV, m.roadRank, m.bPos, m.bNormal, m.bHeight, m.bCenter, m.trees].map((a) => a.buffer as ArrayBuffer)
 }

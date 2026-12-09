@@ -17,6 +17,8 @@ import {
   beamFrag,
   beamVert,
   buildingFrag,
+  treeFrag,
+  treeVert,
   buildingVert,
   flatVert,
   greenFrag,
@@ -221,11 +223,13 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
     const set = (lv: Level) => ({ water: mk(waterFrag, lv), green: mk(greenFrag, lv), roads: mk(roadFrag, lv) })
     // transparent 큐에 넣어 평면 레이어(깊이 검사 없음) 다음에 그려지게 — 불투명하게 보임
     const building = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: buildingFrag, uniforms: { ...shared, uOwn: { value: rects.high } }, transparent: true, depthWrite: true, side: THREE.DoubleSide })
-    return { high: set('high'), mid: set('mid'), low: set('low'), building }
+    const tree = new THREE.ShaderMaterial({ vertexShader: treeVert, fragmentShader: treeFrag, uniforms: { ...shared, uOwn: { value: rects.high } }, transparent: true, depthWrite: true })
+    return { high: set('high'), mid: set('mid'), low: set('low'), building, tree }
   }, [shared, rects])
   useEffect(() => () => {
     for (const set of [mats.high, mats.mid, mats.low]) for (const m of Object.values(set)) m.dispose()
     mats.building.dispose()
+    mats.tree.dispose()
   }, [mats])
 
   // 그리는 순서: 개략 → 상세, 물 → 녹지 → 도로 → 건물
@@ -248,6 +252,9 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
       )}
       {tiles.map((t) =>
         t.buildings ? <mesh key={`${t.key}-b`} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} /> : null,
+      )}
+      {tiles.map((t) =>
+        t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} /> : null,
       )}
     </>
   )
