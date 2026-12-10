@@ -21,6 +21,8 @@ import {
   shadowTreeFrag,
   treeFrag,
   treeVert,
+  pointCloudFrag,
+  pointCloudVert,
   aoBuildingFrag,
   aoTreeFrag,
   buildingVert,
@@ -42,6 +44,7 @@ import type { Mat3 } from '../../astro/sky'
 import { type HeightSampler, type HorizonProfile, loadTerrain } from '../../data/terrain'
 import { type HorizonCand, type HorizonLabel, pickHorizonLabels } from '../../data/horizonLabels'
 import { LANDMARKS } from '../../data/landmarks'
+import { buildPointCloud } from './pointCloud'
 import { useApp } from '../../store/app'
 import type { Inset } from '../common/indicator'
 import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
@@ -231,7 +234,7 @@ function flatMaterial(frag: string, shared: Shared, y: number, extra: Record<str
 export type LevelRects = Record<Level, THREE.Vector4>
 const OFF = new THREE.Vector4(1, 1, -1, -1)
 
-function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shared; rects: LevelRects }) {
+function TileLayers({ tiles, shared, rects, hidden = false }: { tiles: TileGeoms[]; shared: Shared; rects: LevelRects; hidden?: boolean }) {
   const mats = useMemo(() => {
     // 층마다: 자기 사각형 밖으로 사라지고(uOwn), 더 상세한 층 안쪽에선 사라짐(uInner)
     const masks: Record<Level, [THREE.Vector4, THREE.Vector4]> = {
@@ -268,7 +271,7 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
   // 그리는 순서: 개략 → 상세, 물 → 녹지 → 도로 → 건물
   const order = { water: 1, green: 2, roads: 3 } as const
   return (
-    <>
+    <group visible={!hidden}>
       {tiles.map((t) =>
         (['water', 'green', 'roads'] as const).map((k) =>
           t[k] ? (
@@ -289,7 +292,7 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
       {tiles.map((t) =>
         t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} userData={{ shadowMat: mats.treeShadow, aoMat: mats.treeAo }} /> : null,
       )}
-    </>
+    </group>
   )
 }
 
@@ -453,8 +456,52 @@ function AoPass({ shared }: { shared: Shared }) {
   return null
 }
 
+/** ?style=points — 하늘 화면을 포인트 클라우드로 (시안) */
+const POINTS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('style') === 'points'
+
+/** 포인트 클라우드 — 실제 건물·길·나무·능선을 점으로 (눈높이에서만 보임) */
+function PointCloud({ tiles, tilesKey, eye, profile, shared, visibleK }: { tiles: TileGeoms[]; tilesKey: string; eye: [number, number] | null; profile: HorizonProfile | null; shared: Shared; visibleK: RefObject<number> }) {
+  const { size, viewport, camera } = useThree()
+  const geom = useMemo(() => {
+    if (!eye) return null
+    // 밀도 중심 = 지금 눈 위치 (eye 상태는 150 m 단위로 반올림된 값이라 발밑이 성길 수 있음)
+    const cx = Math.abs(camera.position.x - eye[0]) < 200 ? camera.position.x : eye[0]
+    const cz = Math.abs(camera.position.z - eye[1]) < 200 ? camera.position.z : eye[1]
+    const d = buildPointCloud(tiles, { x: cx, z: cz, y: EYE }, profile, 7)
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(d.position, 3))
+    g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3))
+    g.setAttribute('aInfo', new THREE.BufferAttribute(d.info, 2))
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(eye[0], 0, eye[1]), 60000)
+    return g
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tilesKey, eye, profile])
+  useEffect(() => () => geom?.dispose(), [geom])
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: pointCloudVert,
+        fragmentShader: pointCloudFrag,
+        uniforms: { ...shared, uPx: { value: 800 }, uDpr: { value: 1 } },
+        transparent: true,
+        depthWrite: false,
+      }),
+    [shared],
+  )
+  useEffect(() => () => mat.dispose(), [mat])
+  const ref = useRef<THREE.Points>(null)
+  useFrame(() => {
+    const cam = camera as THREE.PerspectiveCamera
+    mat.uniforms.uDpr.value = viewport.dpr
+    mat.uniforms.uPx.value = (size.height * viewport.dpr) / (2 * Math.tan((cam.fov * Math.PI) / 360))
+    if (ref.current) ref.current.visible = (visibleK.current ?? 0) > 0.02
+  })
+  if (!geom) return null
+  return <points ref={ref} geometry={geom} material={mat} frustumCulled={false} renderOrder={29} raycast={() => null} />
+}
+
 /* ───────── 바닥 (클릭 = 위치 선택) ───────── */
-function Ground({ shared, onPick }: { shared: Shared; onPick: (x: number, z: number) => void }) {
+function Ground({ shared, onPick, hidden = false }: { shared: Shared; onPick: (x: number, z: number) => void; hidden?: boolean }) {
   // 거대한 사각형 2장은 눈높이에서 보간 정밀도가 무너짐 → 중심에서 바깥으로 로그 간격 링의 원판
   const geom = useMemo(() => {
     const R = 60000
@@ -495,7 +542,7 @@ function Ground({ shared, onPick }: { shared: Shared; onPick: (x: number, z: num
   }
   return (
     <>
-      <mesh geometry={geom} material={mat} frustumCulled={false} renderOrder={0} raycast={() => null} />
+      <mesh geometry={geom} material={mat} frustumCulled={false} renderOrder={0} raycast={() => null} visible={!hidden} />
       <mesh
         rotation-x={-Math.PI / 2}
         onClick={click}
@@ -1666,17 +1713,19 @@ function World(props: MapSceneProps) {
         moonAlt={sky.moonAlt}
         day={shared.uDay.value}
       />
-      {profile && <Ridges profile={profile} colors={ridgeColors} moonAz={moonAz} moonLight={shared.uMoonLight.value} opacityRef={ridgeK} day={shared.uDay.value} />}
+      {profile && !(POINTS && mode === 'ground') && <Ridges profile={profile} colors={ridgeColors} moonAz={moonAz} moonLight={shared.uMoonLight.value} opacityRef={ridgeK} day={shared.uDay.value} />}
       <HorizonRing opacityRef={groundK} />
       <MoonIndicator target={target} els={ground} opacityRef={groundK} insetRef={insetRef} />
       <Ground
+        hidden={POINTS && mode === 'ground'}
         shared={shared}
         onPick={(x, z) => {
           const ll = fromLocal(x, z, origin)
           onPick(ll.lat, ll.lon)
         }}
       />
-      <TileLayers tiles={tiles} shared={shared} rects={rects} />
+      <TileLayers tiles={tiles} shared={shared} rects={rects} hidden={POINTS && mode === 'ground'} />
+      {POINTS && <PointCloud tiles={tiles} tilesKey={`${tiles.length}|${allLoaded}`} eye={eye} profile={profile} shared={shared} visibleK={groundK} />}
       <ShadowPass shared={shared} />
       <AoPass shared={shared} />
       <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} />
