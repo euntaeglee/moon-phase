@@ -469,3 +469,228 @@ export const meteorFrag = /* glsl */ `
     #include <colorspace_fragment>
   }
 `
+
+/* ───────── 실사 지구 ───────── */
+
+/** 공통 노이즈 + 구름장(cloudField). n = 지구 몸체 단위벡터, t = 시뮬레이션 시각(일) */
+const NOISE = /* glsl */ `
+  float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float vnoise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm5(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.02 + 1.7; a *= 0.5; } return s; }
+  float fbm3(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + 3.1; a *= 0.5; } return s; }
+`
+
+const CLOUDS = /* glsl */ `
+  vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
+  /** 위도별 바람(rad/일): 열대는 동풍(무역풍, 서쪽으로), 중위도는 편서풍(동쪽으로) */
+  float zonalWind(float alat) { return mix(-0.09, 0.16, smoothstep(0.38, 0.62, alat)) * (1.0 - 0.5 * smoothstep(1.1, 1.4, alat)); }
+  /** 위도별 구름양: 적도 수렴대(ITCZ) · 아열대 고압대(맑음) · 중위도 폭풍대 · 극 */
+  float coverAt(float lat) {
+    float d = lat * 57.29578;
+    float itcz = exp(-pow((d - 5.0) / 9.0, 2.0));
+    float storm = exp(-pow((abs(d) - 52.0) / 13.0, 2.0));
+    float subtr = exp(-pow((abs(d) - 24.0) / 8.0, 2.0));
+    return 0.35 + 0.22 * itcz + 0.25 * storm - 0.2 * subtr;
+  }
+  float cloudLayer(vec3 n, float t, float seed) {
+    // 소용돌이: 큰 규모 노이즈로 좌표를 비틀어(도메인 워핑) 저기압 나선·전선 띠
+    vec3 q = n * 2.2 + seed;
+    vec3 w = vec3(fbm3(q + t * 0.11), fbm3(q + 5.2 - t * 0.09), fbm3(q + 9.7 + t * 0.07)) - 0.5;
+    // 위도 방향으로 촘촘하게 → 바람 따라 동서로 늘어난 구름 띠
+    vec3 p = n * vec3(3.4, 6.5, 3.4) + w * 1.9 + seed * 3.1;
+    float c = fbm5(p + vec3(0.0, 0.0, t * 0.05));
+    // 가장자리의 가는 결 + 대류 셀(작은 뭉게구름)
+    c += (fbm3(n * vec3(22.0, 40.0, 22.0) + w * 3.0 + seed) - 0.5) * 0.2;
+    c += (vnoise(n * 70.0 + seed + t * 0.4) - 0.5) * 0.07;
+    return c;
+  }
+  float cloudField(vec3 n, float t) {
+    float lat = asin(clamp(n.y, -1.0, 1.0));
+    float wind = zonalWind(abs(lat));
+    // 흐름 지도 방식: 두 위상을 교대로 써서 시간이 흘러도 무늬가 끝없이 늘어나지 않게
+    const float T = 2.5;
+    float a = fract(t / T), b = fract(t / T + 0.5);
+    float ca = cloudLayer(rotY(n, -wind * a * T), t, floor(t / T) * 1.31);
+    float cb = cloudLayer(rotY(n, -wind * b * T), t, floor(t / T + 0.5) * 1.31 + 7.7);
+    float c = mix(ca, cb, abs(a - 0.5) * 2.0);
+    float cover = coverAt(lat);
+    return smoothstep(1.0 - cover - 0.04, 1.0 - cover + 0.3, c);
+  }
+`
+
+export const earthVert = /* glsl */ `
+  varying vec3 vN;
+  varying vec3 vView;
+  void main() {
+    vN = normalize(position);
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vView = transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz);
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }
+`
+
+/**
+ * 지구 표면 — 육지 마스크(Natural Earth, R=육지 G=해안 거리)에서 위도·건조도로 생물군계(열대림·초원·사막·타이가·툰드라·빙상),
+ * 대륙붕 얕은 바다, 바다의 햇빛 반사, 구름 그림자, 대기 산란, 밤 쪽 도시 불빛(해안·온대에 몰리게).
+ */
+export const earthFrag = /* glsl */ `
+  uniform sampler2D uMask;
+  uniform float uHasMask;
+  uniform vec3 uSun;
+  uniform float uTime;
+  uniform vec3 uDeep, uShallow, uForest, uSteppe, uDesert, uTundra, uIce, uAtmo, uCity, uDusk, uHalo, uInk0;
+  varying vec3 vN;
+  varying vec3 vView;
+  const float DEG = 0.017453292519943295;
+  ${NOISE}
+  ${CLOUDS}
+  vec2 uvOf(float lat, float lon) { return vec2(fract((lon + 180.0) / 360.0), (90.0 - lat) / 180.0); }
+  vec3 dirOf(float lat, float lon) { lat *= DEG; lon *= DEG; return vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon)); }
+  /** 각거리 r°짜리 부드러운 얼룩 */
+  float blob(vec3 n, float lat, float lon, float r) { float d = acos(clamp(dot(n, dirOf(lat, lon)), -1.0, 1.0)) / DEG; return 1.0 - smoothstep(r * 0.25, r * 1.45, d); }
+  /** 실제 건조 지대(위경도°, 반지름°) — 사하라·아라비아·이란·타르·타클라마칸·고비·호주·칼라하리·나미브·북미 남서부·아타카마·파타고니아 */
+  float drylands(vec3 n) {
+    float a = 0.0;
+    a = max(a, blob(n, 22.0, 2.0, 16.0));
+    a = max(a, blob(n, 21.0, 22.0, 13.0));
+    a = max(a, blob(n, 23.0, 46.0, 10.0));
+    a = max(a, blob(n, 31.0, 60.0, 8.0) * 0.85);
+    a = max(a, blob(n, 27.0, 71.0, 4.5) * 0.8);
+    a = max(a, blob(n, 39.0, 84.0, 7.5));
+    a = max(a, blob(n, 43.0, 104.0, 8.0) * 0.85);
+    a = max(a, blob(n, 45.0, 60.0, 7.0) * 0.6);
+    a = max(a, blob(n, -25.0, 131.0, 13.0));
+    a = max(a, blob(n, -24.0, 20.0, 8.0) * 0.8);
+    a = max(a, blob(n, -22.0, 15.0, 4.0));
+    a = max(a, blob(n, 32.0, -112.0, 7.0) * 0.85);
+    a = max(a, blob(n, -23.0, -69.5, 4.0));
+    a = max(a, blob(n, -44.0, -68.0, 5.0) * 0.6);
+    return a;
+  }
+  /** 도시 불빛: 셀마다 크기가 다른 도시 하나 + 주변 교외 점들 */
+  float cityLights(vec3 n) {
+    float s = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float sc = k == 0 ? 38.0 : 110.0;
+      vec3 p = n * sc;
+      vec3 i = floor(p), f = fract(p);
+      float best = 0.0;
+      for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+        vec3 g = vec3(float(x), float(y), float(z));
+        vec3 o = vec3(h31(i + g), h31(i + g + 7.1), h31(i + g + 13.7));
+        float size = pow(h31(i + g + 3.3), 3.0);
+        float d = length(g + o - f);
+        best = max(best, size * exp(-d * d / (0.02 + 0.12 * size)));
+      }
+      s += best * (k == 0 ? 1.0 : 0.45);
+    }
+    return s;
+  }
+  void main() {
+    vec3 n = normalize(vN);
+    vec3 v = normalize(vView);
+    float lat = asin(clamp(n.y, -1.0, 1.0)) / DEG;
+    float lon = atan(n.x, n.z) / DEG;
+    float alat = abs(lat);
+    vec2 uv = uvOf(lat, lon);
+    vec2 m = uHasMask > 0.5 ? texture2D(uMask, uv).rg : vec2(0.0);
+    float land = smoothstep(0.35, 0.65, m.r);
+    float inland = clamp(m.g * 255.0 / 20.0 / 9.0, 0.0, 1.0);
+    // 대륙붕: 주변 0.7° 안에 육지가 얼마나 있나
+    float shelf = 0.0;
+    if (uHasMask > 0.5) {
+      float k = 0.7 / 360.0;
+      float kc = k / max(cos(lat * DEG), 0.2);
+      shelf += texture2D(uMask, uv + vec2(kc, 0.0)).r + texture2D(uMask, uv - vec2(kc, 0.0)).r;
+      shelf += texture2D(uMask, uv + vec2(0.0, k * 2.0)).r + texture2D(uMask, uv - vec2(0.0, k * 2.0)).r;
+      shelf += texture2D(uMask, uv + vec2(kc, k * 2.0) * 0.7).r + texture2D(uMask, uv - vec2(kc, k * 2.0) * 0.7).r;
+      shelf /= 6.0;
+    }
+    float nz = fbm5(n * 7.0);
+    float nz2 = vnoise(n * 60.0);
+    // 바다
+    vec3 ocean = mix(uDeep, uShallow, smoothstep(0.0, 0.6, shelf) * 0.55);
+    ocean *= 0.85 + 0.25 * fbm3(n * 9.0);
+    // 육지 생물군계
+    // 경계를 두 크기의 노이즈로 비틀어 둥근 얼룩 티가 안 나게
+    vec3 wn = normalize(n + (vec3(fbm3(n * 3.0 + 1.0), fbm3(n * 3.0 + 8.0), fbm3(n * 3.0 + 15.0)) - 0.5) * 0.32
+                          + (vec3(vnoise(n * 14.0), vnoise(n * 14.0 + 4.0), vnoise(n * 14.0 + 9.0)) - 0.5) * 0.05);
+    float arid = drylands(wn) * (0.75 + 0.55 * inland) + (nz - 0.5) * 0.45;
+    arid = clamp(arid, 0.0, 1.0);
+    float mott = fbm3(n * 24.0);
+    vec3 lc = mix(uForest, uSteppe, smoothstep(0.1, 0.55, arid + (mott - 0.5) * 0.35));
+    lc = mix(lc, uDesert, smoothstep(0.42, 0.85, arid + (mott - 0.5) * 0.15));
+    lc = mix(lc, uForest * 0.8, smoothstep(48.0, 56.0, alat) * (1.0 - smoothstep(63.0, 68.0, alat))); // 타이가
+    lc = mix(lc, uTundra, smoothstep(62.0, 70.0, alat + (nz - 0.5) * 8.0));
+    float ice = smoothstep(73.0, 78.0, alat + (nz - 0.5) * 10.0);
+    ice = max(ice, step(lat, -60.0));
+    ice = max(ice, step(59.5, lat) * step(-74.0, lon) * step(lon, -11.0) * smoothstep(0.1, 0.35, inland)); // 그린란드
+    lc = mix(lc, uIce, ice);
+    lc *= 0.72 + 0.45 * nz + 0.18 * (mott - 0.5) + 0.1 * (nz2 - 0.5);
+    vec3 alb = mix(ocean, lc, land);
+
+    // 조명
+    float d = dot(n, uSun);
+    float dayK = smoothstep(-0.1, 0.12, d);
+    float cl = cloudField(n, uTime);
+    float shadow = cloudField(normalize(n + uSun * 0.012), uTime);
+    float diff = clamp(d * 1.05 + 0.03, 0.0, 1.0) * (1.0 - 0.5 * shadow);
+    vec3 col = alb * diff * 1.35;
+    // 바다 햇빛 반사 (구름이 덮으면 사라짐)
+    vec3 h = normalize(uSun + v);
+    float nh = max(dot(n, h), 0.0);
+    col += uHalo * (pow(nh, 160.0) * 0.9 + pow(nh, 18.0) * 0.06) * (1.0 - land) * dayK * (1.0 - cl);
+    // 대기 산란: 낮 쪽 가장자리가 푸르게, 해질녘 띠는 따뜻하게
+    float mu = max(dot(n, v), 0.0);
+    float fres = pow(1.0 - mu, 2.2);
+    col = mix(col, uAtmo * (0.25 + 0.75 * dayK), fres * 0.6 * smoothstep(-0.25, 0.3, d));
+    col += uDusk * exp(-pow((d + 0.02) / 0.07, 2.0)) * 0.09;
+    // 밤: 도시 불빛 — 사람이 사는 곳(얼음·깊은 사막·극지 제외, 해안일수록 많이)
+    float habit = land * (1.0 - ice) * (1.0 - 0.95 * smoothstep(0.35, 0.7, arid)) * (1.0 - smoothstep(52.0, 62.0, alat));
+    // 해안·강 유역에 몰리고 내륙 깊숙이는 드묾, 큰 규모로 듬성듬성(인구 밀집 지역)
+    habit *= mix(1.5, 0.3, smoothstep(0.0, 0.9, inland)) * smoothstep(0.3, 0.58, fbm3(n * 4.0 + 2.0) + 0.1 * (1.0 - inland));
+    float lights = cityLights(n) * habit;
+    float night = 1.0 - smoothstep(-0.12, 0.04, d);
+    col += uCity * lights * night * (1.0 - 0.75 * cl) * 3.4;
+    // 밤 쪽: 대륙 윤곽이 은은히 읽히게 (대기광·별빛) + 바탕은 잉크색
+    col += uAtmo * land * night * 0.012;
+    col = max(col, uInk0 * 0.6);
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+/** 구름 층 — 표면보다 살짝 위 구. 햇빛 받는 쪽 흰색, 터미네이터에서 붉게 물들고 밤엔 거의 안 보임 */
+export const cloudVert = earthVert
+
+export const cloudFrag = /* glsl */ `
+  uniform vec3 uSun;
+  uniform float uTime;
+  uniform vec3 uCloud, uDusk, uInk1;
+  varying vec3 vN;
+  varying vec3 vView;
+  ${NOISE}
+  ${CLOUDS}
+  void main() {
+    vec3 n = normalize(vN);
+    vec3 v = normalize(vView);
+    float c = cloudField(n, uTime);
+    if (c < 0.01) discard;
+    float d = dot(n, uSun);
+    // 해 쪽으로 살짝 옮긴 지점과 비교 → 구름 뭉치의 해 반대편이 어두움 (입체감)
+    float c2 = cloudField(normalize(n + uSun * 0.008), uTime);
+    float self = 1.0 - 0.4 * clamp(c2 - c + 0.15, 0.0, 1.0);
+    float lit = smoothstep(-0.12, 0.35, d);
+    vec3 col = uCloud * lit * self * 1.15;
+    col += uDusk * exp(-pow((d - 0.02) / 0.09, 2.0)) * 0.35 * c;
+    col = mix(uInk1 * 0.5, col, smoothstep(-0.2, 0.05, d));
+    float mu = max(dot(n, v), 0.0);
+    float a = c * (0.88 - 0.25 * pow(1.0 - mu, 4.0));
+    gl_FragColor = vec4(col * a, a);
+    #include <colorspace_fragment>
+  }
+`

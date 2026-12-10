@@ -28,6 +28,15 @@ export const TOKENS = {
   earthOcean: '#1f4677',
   earthLand: '#7d7a58',
   earthCloud: '#f3f4f2',
+  earthDeep: '#0b2347',
+  earthShallow: '#1d6a8a',
+  earthForest: '#2f4a2a',
+  earthSteppe: '#6f7044',
+  earthDesert: '#b99a6b',
+  earthTundra: '#6b675b',
+  earthIce: '#e9eef2',
+  earthAtmo: '#6fa3e0',
+  cityLight: '#ffc27a',
   sunDisc: '#fff7e6',
 } as const
 

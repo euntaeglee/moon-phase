@@ -29,6 +29,16 @@
   --earth-ocean: #1f4677;
   --earth-land: #7d7a58;
   --earth-cloud: #f3f4f2;
+  /* 지구본 실사 표면 (셰이더, tokens.ts와 같게) */
+  --earth-deep: #0b2347;
+  --earth-shallow: #1d6a8a;
+  --earth-forest: #2f4a2a;
+  --earth-steppe: #6f7044;
+  --earth-desert: #b99a6b;
+  --earth-tundra: #6b675b;
+  --earth-ice: #e9eef2;
+  --earth-atmo: #6fa3e0;
+  --city-light: #ffc27a;
   --sun-disc: #fff7e6;
 
   --font-display: 'Instrument Serif', 'Noto Serif KR Subset', serif;

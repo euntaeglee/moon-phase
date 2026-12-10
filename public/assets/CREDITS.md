@@ -14,6 +14,8 @@
 - 음력: kor-lunar (MIT) — 한국천문연구원(KASI) 공개 데이터 기반
 
 - 지구본 육지: Natural Earth 50m land (public domain) — npm `world-atlas` (ISC)로 받아 `scripts/build-land-mask.mjs`로 0.1° 마스크 텍스처화 → `public/assets/globe/land-mask.png`
+- 지구본 표면·구름·도시 불빛: 외부 이미지 없이 셰이더로 생성 (`src/shaders/globe.ts`) — 위 육지 마스크 + 실제 건조 지대 좌표 근사로 생물군계, 위도별 바람·구름대 모델로 흐르는 구름, 해안·온대에 몰린 절차적 도시 불빛(실제 인구 분포 아님)
+- 우주 배경: 별은 아래 BSC5, 은하수·성운·유성은 셰이더로 생성(은하 좌표 J2000)
 - 장소 검색: Photon (komoot) / 역지오코딩: Nominatim — 데이터 © OpenStreetMap contributors (ODbL). 화면에 출처 표기
 - 지도 타일: OpenFreeMap (`tiles.openfreemap.org`, 키 없음) — OpenMapTiles 스키마, 데이터 © OpenStreetMap contributors (ODbL). 지도 화면에 출처 표기
 - 별: Yale Bright Star Catalog 5th ed. (Hoffleit & Warren, 퍼블릭 도메인) — JSON 변환본 github.com/brettonw/YaleBrightStarCatalog (`bsc5-short.json`)을 `scripts/build-stars.mjs`로 6.2등급까지 바이너리화 → `public/assets/stars/bsc5.bin`

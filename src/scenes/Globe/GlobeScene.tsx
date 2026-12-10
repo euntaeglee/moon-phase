@@ -1,12 +1,13 @@
 /**
  * GLOBE — 우주에서 본 지구 (PLAN §2.3, DESIGN §6).
  * - 지구본은 고정, 태양·달 벡터를 지구 고정 좌표로 넣어 낮/밤 경계·달 위치가 실제와 일치
- * - 육지 도트 매트릭스(해안 근접도 = 도트 크기), 30° 격자, 대기 림
+ * - 실사 지구: 육지 마스크 기반 생물군계·대륙붕·바다 반사, 흐르는 구름(위도별 바람·소용돌이), 밤 쪽 도시 불빛, 대기 산란 · 블룸
  * - 달: 실제 방향, 거리는 축소(궤도 반지름 ORBIT_R), 위상은 태양 방향 조명으로 자연히 맞음
  * - 위치 핀, 달·태양 직하점 마커
  * - 조작: 드래그 회전(관성), 휠/핀치 줌, 클릭 = 위치 선택
  */
 import { OrbitControls } from '@react-three/drei'
+import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -16,8 +17,10 @@ import type { Vec3 } from '../../astro/moon'
 import {
   atmosphereFrag,
   atmosphereVert,
-  landFrag,
-  landVert,
+  cloudFrag,
+  cloudVert,
+  earthFrag,
+  earthVert,
   glowFrag,
   glowVert,
   meteorFrag,
@@ -26,15 +29,13 @@ import {
   milkyWayVert,
   moonFrag,
   moonVert,
-  oceanFrag,
-  oceanVert,
   starsFrag,
   starsVert,
 } from '../../shaders/globe'
 import { TOKENS } from '../../styles/tokens'
 import { useAdaptiveDpr } from '../common/perf'
 import { loadLandMask } from './landMask'
-import { labelTier, landFill } from './lod'
+import { labelTier } from './lod'
 import { handoff } from '../../store/handoff'
 import { PLACES } from '../../data/places'
 import { loadStars, tempToRgb } from '../../data/stars'
@@ -120,72 +121,83 @@ function useSky(time: number) {
   return { sky, orbit, spin, spin0: spin0.current, live, skyTime: key }
 }
 
-/* ───────── 바다 + 격자 ───────── */
-function Ocean({ sun, onPick, rot = 0 }: { sun: THREE.Vector3; onPick: (lat: number, lon: number) => void; rot?: number }) {
-  const uniforms = useMemo(
-    () => ({
-      uSun: { value: new THREE.Vector3() },
-      uInk0: { value: C(TOKENS.ink0) },
-      uInk1: { value: C(TOKENS.ink1) },
-      uInk2: { value: C(TOKENS.ink2) },
-      uDusk: { value: C(TOKENS.dusk) },
-      uCool: { value: C(TOKENS.cool) },
-      uGrid: { value: 1 },
-    }),
+/** 시뮬레이션 시각 → 구름 흐름 시간(일). 부동소수 정밀도를 위해 10년 주기로 접음 */
+const cloudDays = (time: number) => (time / 86_400_000) % 3650
+
+/* ───────── 지구 (실사 표면 · 도시 불빛 · 클릭으로 위치 선택) ───────── */
+function Earth({ sun, time, mask, onPick }: { sun: THREE.Vector3; time: number; mask: THREE.Texture | null; onPick: (lat: number, lon: number) => void }) {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: earthVert,
+        fragmentShader: earthFrag,
+        uniforms: {
+          uMask: { value: null as THREE.Texture | null },
+          uHasMask: { value: 0 },
+          uSun: { value: new THREE.Vector3() },
+          uTime: { value: 0 },
+          uDeep: { value: C(TOKENS.earthDeep) },
+          uShallow: { value: C(TOKENS.earthShallow) },
+          uForest: { value: C(TOKENS.earthForest) },
+          uSteppe: { value: C(TOKENS.earthSteppe) },
+          uDesert: { value: C(TOKENS.earthDesert) },
+          uTundra: { value: C(TOKENS.earthTundra) },
+          uIce: { value: C(TOKENS.earthIce) },
+          uAtmo: { value: C(TOKENS.earthAtmo) },
+          uCity: { value: C(TOKENS.cityLight) },
+          uDusk: { value: C(TOKENS.dusk) },
+          uHalo: { value: C(TOKENS.halo) },
+          uInk0: { value: C(TOKENS.ink0) },
+        },
+      }),
     [],
   )
-  uniforms.uSun.value.copy(sun)
+  useEffect(() => () => mat.dispose(), [mat])
+  mat.uniforms.uSun.value.copy(sun)
+  mat.uniforms.uTime.value = cloudDays(time)
+  mat.uniforms.uMask.value = mask
+  mat.uniforms.uHasMask.value = mask ? 1 : 0
   const { gl } = useThree()
-
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return // 드래그였으면 무시
     e.stopPropagation()
-    const p = e.point.clone().normalize().applyAxisAngle(Y_AXIS, -rot)
+    const p = e.point.clone().normalize()
     const ll = threeToLatLon([p.x, p.y, p.z])
     onPick(ll.lat, ll.lon)
   }
-
   return (
-    <mesh
-      onClick={onClick}
-      onPointerOver={() => (gl.domElement.style.cursor = 'crosshair')}
-      onPointerOut={() => (gl.domElement.style.cursor = '')}
-    >
-      <sphereGeometry args={[1, 128, 96]} />
-      <shaderMaterial vertexShader={oceanVert} fragmentShader={oceanFrag} uniforms={uniforms} extensions={{ derivatives: true } as never} />
+    <mesh material={mat} onClick={onClick} onPointerOver={() => (gl.domElement.style.cursor = 'crosshair')} onPointerOut={() => (gl.domElement.style.cursor = '')}>
+      <sphereGeometry args={[1, 160, 120]} />
     </mesh>
   )
 }
 
-/* ───────── 육지 도트 (절차적 — 확대할수록 촘촘) ───────── */
-function Land({ mask, sun }: { mask: THREE.Texture; sun: THREE.Vector3 }) {
-  const { camera } = useThree()
+/* ───────── 구름 (위도별 바람으로 흐르고, 소용돌이가 피었다 짐) ───────── */
+function Clouds({ sun, time }: { sun: THREE.Vector3; time: number }) {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        vertexShader: landVert,
-        fragmentShader: landFrag,
+        vertexShader: cloudVert,
+        fragmentShader: cloudFrag,
         uniforms: {
-          uMask: { value: mask },
           uSun: { value: new THREE.Vector3() },
-          uFill: { value: 0 },
-          uMoon: { value: C(TOKENS.moon) },
-          uCool: { value: C(TOKENS.cool) },
+          uTime: { value: 0 },
+          uCloud: { value: C(TOKENS.earthCloud) },
           uDusk: { value: C(TOKENS.dusk) },
+          uInk1: { value: C(TOKENS.ink1) },
         },
         transparent: true,
+        premultipliedAlpha: true,
         depthWrite: false,
       }),
-    [mask],
+    [],
   )
   useEffect(() => () => mat.dispose(), [mat])
   mat.uniforms.uSun.value.copy(sun)
-  useFrame(() => {
-    mat.uniforms.uFill.value = landFill(camera.position.length())
-  })
+  mat.uniforms.uTime.value = cloudDays(time)
   return (
-    <mesh material={mat} scale={1.0015} raycast={() => null}>
-      <sphereGeometry args={[1, 192, 128]} />
+    <mesh material={mat} scale={1.009} raycast={() => null} renderOrder={1}>
+      <sphereGeometry args={[1, 160, 120]} />
     </mesh>
   )
 }
@@ -981,7 +993,7 @@ function ViewOffset() {
     const cam = camera as THREE.PerspectiveCamera
     const shift = size.width > 860 ? size.width * 0.07 : 0
     // 아래 타임라인 몫만큼 위로 — 궤도 고리 아래쪽(달)이 HUD에 가리지 않게
-    const up = size.height * 0.045
+    const up = size.height * 0.07
     if (shift || up) cam.setViewOffset(size.width, size.height, -shift, up, size.width, size.height)
     else cam.clearViewOffset()
     cam.updateProjectionMatrix()
@@ -1017,7 +1029,10 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
   const k = ORBIT_R / MEAN_MOON_R
   // 지구는 자전하지 않고 내 위치가 늘 정면 — 해·달·궤도만 관성 좌표(spin0 시점)로 그 둘레를 돈다.
   // 지구 그룹이 회전하지 않으니 지구 셰이더(지역 법선)에도 화면 좌표 해 방향을 그대로 쓴다
+  // 달·궤도용 해 방향(관성 좌표, 달 위상 조명이 맞게)
   const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
+  // 지구 표면용 해 방향(그 시각의 실제 지역 낮/밤) — 지구는 멈춰 있고 명암 경계가 하루 한 바퀴 지나감 → 밤이 오면 도시 불빛
+  const sunEarth = useMemo(() => v3(globeToThree(sky.sun)), [sky])
   const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   // 궤도면 법선(화면 좌표) — 첫 구도에서 궤도를 충분히 위/아래에서 보게 해 달이 지구 뒤로 숨지 않게
@@ -1029,7 +1044,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
   // 직하점도 고정된 지구 위에서 달·해 방향 그대로 (달이 도는 대로 따라감)
   const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
-  const subSolar = useMemo(() => fixV(v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon))), [sky, fix])
+  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
   // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
   const moonBasis = useMemo(() => {
     const ax = moonAxesEcef(new Date(skyTime))
@@ -1046,9 +1061,9 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       <Meteors reducedMotion={reducedMotion} />
       {/* 지구(고정): 시간을 돌려도 지구는 멈춰 있고 달만 고리를 따라 공전 */}
       <group>
-        <Ocean sun={sun} onPick={onPick} />
-        {mask && <Land mask={mask} sun={sun} />}
-        <Atmosphere sun={sun} />
+        <Earth sun={sunEarth} time={time} mask={mask ?? null} onPick={onPick} />
+        <Clouds sun={sunEarth} time={time} />
+        <Atmosphere sun={sunEarth} />
         <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
         <Pin normal={pinN} reducedMotion={reducedMotion} />
@@ -1084,6 +1099,10 @@ export default function GlobeScene(props: GlobeSceneProps) {
     >
       {monitor}
       <World {...props} />
+      {/* 블룸: 달·도시 불빛·바다 반사·밝은 별이 번지게 */}
+      <EffectComposer multisampling={0} enableNormalPass={false}>
+        <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.25} intensity={0.85} radius={0.75} />
+      </EffectComposer>
     </Canvas>
   )
 }
