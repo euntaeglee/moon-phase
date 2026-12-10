@@ -197,7 +197,7 @@ export const moonFrag = /* glsl */ `
       float d = length(q - o) / rad;
       if (d < 1.35) {
         float bowl = (d * d - 1.0) * 0.6;
-        float rim = exp(-pow((d - 1.0) * 4.0, 2.0)) * 0.35;
+        float rim = exp(-(((d - 1.0) * 4.0) * ((d - 1.0) * 4.0))) * 0.35;
         h += (d < 1.0 ? bowl : 0.0) + rim;
       }
     }

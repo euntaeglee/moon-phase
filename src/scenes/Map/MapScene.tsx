@@ -547,7 +547,7 @@ function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: S
       new THREE.ShaderMaterial({
         vertexShader: skyVert,
         fragmentShader: skyFrag,
-        uniforms: { uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uDusk: shared.uDusk, uSunDir: shared.uSunDir, uSunAlt: { value: 0 } },
+        uniforms: { uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uDusk: shared.uDusk, uSunDir: shared.uSunDir, uSunAlt: { value: 0 }, uCover: { value: 0 } },
         side: THREE.BackSide,
         depthWrite: false,
       }),
@@ -559,6 +559,8 @@ function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: S
   uniforms.uZenith.value.copy(cols[0])
   uniforms.uHorizon.value.copy(cols[1])
   uniforms.uSunAlt.value = (sky.sunAlt * Math.PI) / 180
+  // 구름이 덮으면 해 원반·번짐도 사라짐
+  uniforms.uCover.value = wx.cover
   shared.uFogColor.value.copy(cols[1])
 
   const cloudMat = useMemo(

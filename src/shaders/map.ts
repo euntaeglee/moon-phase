@@ -9,8 +9,10 @@ const FOG = /* glsl */ `
   uniform float uFogDensity;
   vec3 fog(vec3 col, vec3 world) {
     float d = length(world - cameraPosition);
-    float f = 1.0 - exp(-pow(uFogDensity * d, 2.0));
-    return mix(col, uFogColor, clamp(f, 0.0, 1.0));
+    float f = 1.0 - exp(-((uFogDensity * d) * (uFogDensity * d)));
+    vec3 o = mix(col, uFogColor, clamp(f, 0.0, 1.0));
+    // 안전망: 어떤 계산이든 NaN·Inf가 나오면 블룸이 화면 전체로 번져 하얗게 깜빡임 → 안개색으로
+    return (any(isnan(o)) || any(isinf(o))) ? uFogColor : min(o, vec3(64.0));
   }
 `
 
@@ -374,7 +376,7 @@ export const roadFrag = /* glsl */ `
       float patchA = smoothstep(0.62, 0.7, vn(rp * 0.045 + 7.0));
       float grain = mix(0.5, h21(floor(rp * 22.0)) * 0.5 + vn(rp * 5.0) * 0.5, detailFade(rp, 22.0));
       float crack = (1.0 - smoothstep(0.0, 0.025 + fwidth(rp.x) * 2.0, abs(vn(rp * 0.6) - 0.5))) * detailFade(rp, 0.6) * smoothstep(0.4, 0.7, vn(rp * 0.08));
-      float wheel = exp(-pow((fract(abs(vUV.x) * 2.0) - 0.5) / 0.18, 2.0)) * step(0.45, vRank);
+      float wheel = exp(-(((fract(abs(vUV.x) * 2.0) - 0.5) / 0.18) * ((fract(abs(vUV.x) * 2.0) - 0.5) / 0.18))) * step(0.45, vRank);
       vec3 asph = uAsphalt * (0.86 + 0.2 * vn(rp * 0.3) + 0.16 * (grain - 0.5) + 0.08 * wheel) * mix(1.0, 1.6, uDay);
       asph *= mix(1.0, 0.8, patchA) * (1.0 - 0.35 * crack);
       // 연석: 도로 양 끝 화강암 띠 (밝은 회색, 해 쪽 윗면)
@@ -676,6 +678,7 @@ export const skyFrag = /* glsl */ `
   uniform vec3 uDusk;
   uniform vec3 uSunDir;
   uniform float uSunAlt; // 라디안
+  uniform float uCover;  // 구름양 0~1
   varying vec3 vDir;
   void main() {
     vec3 d = normalize(vDir);
@@ -686,17 +689,18 @@ export const skyFrag = /* glsl */ `
     float tw = smoothstep(-0.32, -0.02, uSunAlt) * smoothstep(0.25, -0.05, uSunAlt);
     col += uDusk * pow(toward, 6.0) * exp(-h * 9.0) * tw * 0.35;
     // 낮: 해 둘레 미 산란(넓은 흰 번짐) + 해 원반, 해 쪽 지평선 안개가 밝게
-    float day = smoothstep(-0.03, 0.12, uSunAlt);
+    float day = smoothstep(-0.03, 0.12, uSunAlt) * (1.0 - smoothstep(0.35, 0.85, uCover));
     float cs = max(dot(d, uSunDir), 0.0);
     vec3 sunC = mix(uDusk * 1.15, vec3(1.0, 0.97, 0.9), smoothstep(0.02, 0.35, uSunAlt));
     col += sunC * (pow(cs, 6.0) * 0.07 + pow(cs, 80.0) * 0.12 + pow(cs, 1500.0) * 0.5) * day;
     col += sunC * smoothstep(0.99986, 0.99993, cs) * 2.2 * day;
-    col = mix(col, col + uHorizon * 0.18, exp(-h * 7.0) * pow(toward, 2.0) * day);
+    col = mix(col, col + uHorizon * 0.18, exp(-h * 7.0) * ((toward) * (toward)) * day);
     // 밤: 도시 불빛이 지평선 쪽 하늘을 따뜻하게 물들임 (광공해)
     float night = smoothstep(-0.05, -0.2, uSunAlt);
     col += uDusk * exp(-h * 14.0) * night * 0.07;
     // 지평선 아래는 지평선 색에서 살짝 어둡게
     if (d.y < 0.0) col = uHorizon * 0.8;
+    if (any(isnan(col)) || any(isinf(col))) col = uHorizon;
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -792,7 +796,7 @@ export const beamFrag = /* glsl */ `
   void main() {
     float across = 1.0 - abs(vUv.y - 0.5) * 2.0;
     float core = smoothstep(0.55, 1.0, across);
-    float glow = pow(across, 2.0);
+    float glow = ((across) * (across));
     float along = pow(1.0 - vUv.x, 1.4) * smoothstep(0.0, 0.01, vUv.x);
     float a = (glow * 0.5 + core * 1.1) * along * uOpacity;
     if (uDashed > 0.5) a *= step(0.5, fract(vUv.x * uLength / 60.0));
@@ -820,7 +824,7 @@ export const starsFrag = /* glsl */ `
   varying float vSize;
   void main() {
     float r = length(gl_PointCoord - 0.5) * 2.0;
-    float a = pow(clamp(1.0 - r, 0.0, 1.0), 2.0) * uOpacity * clamp(vSize / 2.4, 0.25, 0.95);
+    float a = ((clamp(1.0 - r, 0.0, 1.0)) * (clamp(1.0 - r, 0.0, 1.0))) * uOpacity * clamp(vSize / 2.4, 0.25, 0.95);
     gl_FragColor = vec4(uMoon * a, a);
     #include <colorspace_fragment>
   }

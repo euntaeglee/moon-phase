@@ -52,7 +52,7 @@ export const oceanFrag = /* glsl */ `
     vec3 col = mix(night, dayc, day);
 
     // 박명 띠 (터미네이터) — 태양 고도 0 ~ -12° 근처가 살짝 따뜻하게
-    float band = exp(-pow((d + 0.05) / 0.05, 2.0));
+    float band = exp(-(((d + 0.05) / 0.05) * ((d + 0.05) / 0.05)));
     col += uDusk * band * 0.045;
 
     // 낮 바다의 태양 반사
@@ -89,7 +89,7 @@ export const dotsVert = /* glsl */ `
     vec3 n = normalize(position);
     float d = dot(n, uSun);
     vDay = smoothstep(-0.10, 0.14, d);
-    vBand = exp(-pow((d + 0.05) / 0.05, 2.0));
+    vBand = exp(-(((d + 0.05) / 0.05) * ((d + 0.05) / 0.05)));
     vec4 w = modelMatrix * vec4(position, 1.0);
     vFacing = dot(n, normalize(transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz)));
     vInland = aInland;
@@ -207,7 +207,7 @@ export const landFrag = /* glsl */ `
 
     float sd = dot(n, uSun);
     float day = smoothstep(-0.10, 0.14, sd);
-    float band = exp(-pow((sd + 0.05) / 0.05, 2.0));
+    float band = exp(-(((sd + 0.05) / 0.05) * ((sd + 0.05) / 0.05)));
     vec3 col = mix(uCool * 0.42, uMoon * 0.80, day);
     col = mix(col, uDusk, band * 0.38);
     float facing = dot(n, normalize(vView));
@@ -241,7 +241,7 @@ export const atmosphereFrag = /* glsl */ `
     float rim = pow(clamp(-dot(vNView, vec3(0.0, 0.0, 1.0)) / inner, 0.0, 1.0), 3.0);
     float d = dot(normalize(vN), uSun);
     float lit = smoothstep(-0.3, 0.5, d);
-    float band = exp(-pow((d + 0.04) / 0.12, 2.0));
+    float band = exp(-(((d + 0.04) / 0.12) * ((d + 0.04) / 0.12)));
     vec3 col = mix(uCool, uDusk, band * 0.6);
     float a = rim * (0.06 + 0.5 * lit + 0.18 * band);
     gl_FragColor = vec4(col * a, a);
@@ -431,7 +431,7 @@ export const milkyWayFrag = /* glsl */ `
     float fine = fbm(d * 22.0);
     float glow = band * (0.35 + 0.65 * bulge) * (0.45 + 0.9 * clouds) * (0.75 + 0.5 * fine);
     // 먼지띠: 은하면 바로 위 어두운 물결
-    float lane = exp(-pow((bb + 0.025) / 0.05, 2.0)) * smoothstep(0.35, 0.65, fbm(d * 11.0 + 7.0)) * (0.4 + 0.6 * bulge);
+    float lane = exp(-(((bb + 0.025) / 0.05) * ((bb + 0.025) / 0.05))) * smoothstep(0.35, 0.65, fbm(d * 11.0 + 7.0)) * (0.4 + 0.6 * bulge);
     glow *= 1.0 - 0.75 * lane;
     vec3 col = mix(uCool * 0.9, uMoon, 0.35 + 0.4 * bulge);
     col = mix(col, uDusk, bulge * 0.35 * clouds);
@@ -463,7 +463,7 @@ export const meteorFrag = /* glsl */ `
   void main() {
     float w = 1.0 - abs(vUv.y - 0.5) * 2.0;
     float tail = pow(vUv.x, 2.4);
-    float head = exp(-pow((1.0 - vUv.x) * 18.0, 2.0)) * 1.6;
+    float head = exp(-(((1.0 - vUv.x) * 18.0) * ((1.0 - vUv.x) * 18.0))) * 1.6;
     float a = (tail * pow(w, 3.0) + head * pow(w, 6.0)) * uAlpha;
     gl_FragColor = vec4(uColor * a, a);
     #include <colorspace_fragment>
@@ -491,9 +491,9 @@ const CLOUDS = /* glsl */ `
   /** 위도별 구름양: 적도 수렴대(ITCZ) · 아열대 고압대(맑음) · 중위도 폭풍대 · 극 */
   float coverAt(float lat) {
     float d = lat * 57.29578;
-    float itcz = exp(-pow((d - 5.0) / 9.0, 2.0));
-    float storm = exp(-pow((abs(d) - 52.0) / 13.0, 2.0));
-    float subtr = exp(-pow((abs(d) - 24.0) / 8.0, 2.0));
+    float itcz = exp(-(((d - 5.0) / 9.0) * ((d - 5.0) / 9.0)));
+    float storm = exp(-(((abs(d) - 52.0) / 13.0) * ((abs(d) - 52.0) / 13.0)));
+    float subtr = exp(-(((abs(d) - 24.0) / 8.0) * ((abs(d) - 24.0) / 8.0)));
     return 0.35 + 0.22 * itcz + 0.25 * storm - 0.2 * subtr;
   }
   float cloudLayer(vec3 n, float t, float seed) {
@@ -702,7 +702,7 @@ export const earthFrag = /* glsl */ `
     float fres = pow(1.0 - mu, 2.2);
     col = mix(col, uAtmo * (0.25 + 0.75 * dayK), fres * 0.6 * smoothstep(-0.25, 0.3, d));
     // 해질녘 띠: 절차적 표면에선 또렷하게, 실제 지도에선 아주 옅게(우주에서 본 명암 경계엔 빛나는 띠가 없음 — 붉은빛은 구름·대기 림 몫)
-    col += uDusk * exp(-pow((d + 0.01) / (uHasDay > 0.5 ? 0.035 : 0.07), 2.0)) * (uHasDay > 0.5 ? 0.006 : 0.09);
+    col += uDusk * exp(-(((d + 0.01) / (uHasDay > 0.5 ? 0.035 : 0.07)) * ((d + 0.01) / (uHasDay > 0.5 ? 0.035 : 0.07)))) * (uHasDay > 0.5 ? 0.006 : 0.09);
     // 밤: 도시 불빛 — 해가 지평선 아래로 내려가며(시민 박명 → 밤) 차례로 켜짐
     float night = 1.0 - smoothstep(-0.12, 0.03, d);
     float lights;
@@ -756,7 +756,7 @@ export const cloudFrag = /* glsl */ `
     float lit = smoothstep(-0.12, 0.35, d);
     vec3 col = uCloud * lit * self * 1.15;
     // 해질녘 구름은 더하는 대신 물들임 (탁한 갈색 띠 없이 밝은 구름만 분홍·주황빛)
-    col *= mix(vec3(1.0), uDusk * 1.35, exp(-pow((d - 0.03) / 0.08, 2.0)) * 0.7);
+    col *= mix(vec3(1.0), uDusk * 1.35, exp(-(((d - 0.03) / 0.08) * ((d - 0.03) / 0.08))) * 0.7);
     float dayC = smoothstep(-0.2, 0.05, d);
     col = mix(uInk1 * 0.5, col, dayC);
     // 밤: 아래 도시 불빛이 구름 밑면을 은은히 물들임
@@ -769,6 +769,72 @@ export const cloudFrag = /* glsl */ `
     // 밤 쪽 구름은 엷게 — 아래 도시 불빛을 검은 얼룩으로 가리지 않게 (흐림은 표면 셰이더에서 불빛을 줄여 표현)
     a *= mix(0.3, 1.0, dayC);
     gl_FragColor = vec4(col * a, a);
+    #include <colorspace_fragment>
+  }
+`
+
+/**
+ * 달 궤도 — 화면에서 일정한 굵기의 띠(리본). 아주 가는 헤어라인 위에 2°(약 3.6시간)마다 둥근 점.
+ * 점은 시간에 고정(삭망월 창이 바뀌어도 제자리) · 달이 지나온 자리는 밝게 남았다가 사라지는 자국, 앞길은 옅게.
+ * aT = 궤도 창 안의 시간 비율(0~1), uMoonT = 지금 달의 비율.
+ */
+export const orbitVert = /* glsl */ `
+  attribute vec3 aPrev;
+  attribute vec3 aNext;
+  attribute float aSide;
+  attribute float aT;
+  uniform vec2 uRes;    // 그리기 버퍼 픽셀
+  uniform float uHalf;  // 띠 반폭(px)
+  varying float vAcross;
+  varying float vT;
+  void main() {
+    mat4 mvp = projectionMatrix * modelViewMatrix;
+    vec4 c = mvp * vec4(position, 1.0);
+    vec4 a = mvp * vec4(aPrev, 1.0);
+    vec4 b = mvp * vec4(aNext, 1.0);
+    vec2 sa = a.xy / a.w * uRes, sb = b.xy / b.w * uRes;
+    vec2 dir = sb - sa;
+    dir = length(dir) > 1e-5 ? normalize(dir) : vec2(1.0, 0.0);
+    vec2 nrm = vec2(-dir.y, dir.x);
+    c.xy += nrm * aSide * uHalf / uRes * c.w;
+    vAcross = aSide * uHalf;
+    vT = aT;
+    gl_Position = c;
+  }
+`
+
+export const orbitFrag = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uMoonT;
+  uniform float uDots;     // 궤도 한 바퀴의 점 개수
+  uniform float uPx;       // 기기 픽셀 비
+  uniform float uOpacity;
+  varying float vAcross;
+  varying float vT;
+  void main() {
+    // 달 뒤(지나온 길)·앞(갈 길)까지의 비율
+    float behind = fract(uMoonT - vT);
+    float ahead = fract(vT - uMoonT);
+    float wake = exp(-behind * 5.5);           // 지나온 자국: 달 바로 뒤가 가장 밝고 반 바퀴쯤에서 사라짐
+    float lead = 0.35 * (1.0 - smoothstep(0.0, 0.5, ahead)) + 0.18;
+    float k = max(wake, lead);
+    // 달 자리 바로 근처는 비움 (원반과 겹치지 않게)
+    k *= smoothstep(0.004, 0.012, min(behind, ahead));
+    // 헤어라인 (0.5px, 매끈한 가장자리)
+    float px = abs(vAcross);
+    float hair = 1.0 - smoothstep(0.35 * uPx, 0.9 * uPx, px);
+    // 점: 시간 격자 위 둥근 점 — 길이 방향 거리를 픽셀로 바꿔 원으로
+    float u = vT * uDots;
+    float du = max(fwidth(u), 1e-5);
+    float along = abs(fract(u) - 0.5) / du;   // 점 중심까지 픽셀
+    float rr = length(vec2(along, px));
+    float r = (0.95 + 0.45 * wake) * uPx;
+    float dotA = 1.0 - smoothstep(r - 0.7 * uPx, r + 0.7 * uPx, rr);
+    // 점이 화면에서 너무 촘촘해지면(멀리) 점 대신 선으로
+    float dense = smoothstep(3.0, 1.5, 1.0 / du / uPx);
+    float a = max(hair * (0.22 + 0.25 * wake), mix(dotA, hair * 0.6, dense) * (0.55 + 0.45 * wake)) * k * uOpacity;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(uColor * a, a);
     #include <colorspace_fragment>
   }
 `

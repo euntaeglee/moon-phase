@@ -18,6 +18,8 @@ import {
   atmosphereFrag,
   atmosphereVert,
   cloudFrag,
+  orbitFrag,
+  orbitVert,
   cloudVert,
   earthFrag,
   earthVert,
@@ -518,19 +520,78 @@ function Moon({ pos, sun, basis }: { pos: THREE.Vector3; sun: THREE.Vector3; bas
   )
 }
 
-function Orbit({ points }: { points: THREE.Vector3[] }) {
-  const line = useMemo(() => {
-    const g = new THREE.BufferGeometry().setFromPoints(points)
-    const m = new THREE.LineDashedMaterial({ color: C(TOKENS.halo), dashSize: 0.045, gapSize: 0.06, transparent: true, opacity: 0.32, depthWrite: false })
-    const l = new THREE.Line(g, m)
-    l.computeLineDistances()
-    return l
+/** 궤도 점 개수: 2°마다 (항성월 27.3일 → 약 3.6시간 간격) */
+const ORBIT_DOTS = 180
+/** 달 궤도 — 화면 일정 굵기 띠 + 시간에 고정된 점 + 달이 지나온 자국 (셰이더: orbitFrag) */
+function Orbit({ points, moonT }: { points: THREE.Vector3[]; moonT: number }) {
+  const { size, viewport } = useThree()
+  const geom = useMemo(() => {
+    // 한 항성월 샘플은 정확히 닫히지 않음(궤도 세차·이심) → 끝점 어긋남을 고리 전체에 고르게 나눠 붙여 이음매 없이 닫음
+    const n0 = points.length - 1
+    const gap = points[0].clone().sub(points[n0])
+    const closed = points.slice(0, n0).map((p, i) => p.clone().addScaledVector(gap, i / n0))
+    const curve = new THREE.CatmullRomCurve3(closed, true, 'centripetal')
+    const N = 960
+    const pts = curve.getPoints(N) // 닫힌 곡선: N+1개, 마지막 = 처음
+    const pos: number[] = [], prev: number[] = [], next: number[] = [], side: number[] = [], tt: number[] = []
+    const idx: number[] = []
+    for (let i = 0; i <= N; i++) {
+      const p = pts[i]
+      const a = pts[(i - 1 + N) % N]
+      const b = pts[(i + 1) % N]
+      for (const sd of [-1, 1]) {
+        pos.push(p.x, p.y, p.z)
+        prev.push(a.x, a.y, a.z)
+        next.push(b.x, b.y, b.z)
+        side.push(sd)
+        tt.push(i / N)
+      }
+      if (i < N) {
+        const v = i * 2
+        idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('aPrev', new THREE.Float32BufferAttribute(prev, 3))
+    g.setAttribute('aNext', new THREE.Float32BufferAttribute(next, 3))
+    g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1))
+    g.setAttribute('aT', new THREE.Float32BufferAttribute(tt, 1))
+    g.setIndex(idx)
+    g.computeBoundingSphere()
+    return g
   }, [points])
-  useEffect(() => () => {
-    line.geometry.dispose()
-    ;(line.material as THREE.Material).dispose()
-  }, [line])
-  return <primitive object={line} raycast={() => null} />
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: orbitVert,
+        fragmentShader: orbitFrag,
+        uniforms: {
+          uRes: { value: new THREE.Vector2(1, 1) },
+          uHalf: { value: 3 },
+          uColor: { value: C(TOKENS.halo) },
+          uMoonT: { value: 0 },
+          uDots: { value: ORBIT_DOTS },
+          uPx: { value: 1 },
+          uOpacity: { value: 0.9 },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        premultipliedAlpha: true,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+      }),
+    [],
+  )
+  useEffect(() => () => (geom.dispose(), mat.dispose()), [geom, mat])
+  const dpr = viewport.dpr
+  mat.uniforms.uRes.value.set(size.width * dpr * 0.5, size.height * dpr * 0.5)
+  mat.uniforms.uPx.value = dpr
+  mat.uniforms.uHalf.value = 3.2 * dpr
+  mat.uniforms.uMoonT.value = moonT
+  return <mesh geometry={geom} material={mat} raycast={() => null} frustumCulled={false} renderOrder={2} />
 }
 
 /* ───────── 표면 마커 (핀, 직하점) ───────── */
@@ -1113,7 +1174,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
         <Pin normal={pinN} reducedMotion={reducedMotion} />
       </group>
       <group rotation-y={spin0}>
-        <Orbit points={orbitPts} />
+        <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
       <Moon pos={moonPos} sun={sun} basis={moonBasis} />
       {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
