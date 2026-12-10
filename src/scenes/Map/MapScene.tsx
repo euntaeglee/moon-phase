@@ -7,7 +7,7 @@
  *      건물이 안쪽부터 솟아오르고, 안개·별·FOV가 함께 바뀐다. 약 3.6초, 스킵 가능.
  */
 import { MapControls } from '@react-three/drei'
-import { Bloom, EffectComposer } from '@react-three/postprocessing'
+import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, Vignette } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -21,6 +21,8 @@ import {
   shadowTreeFrag,
   treeFrag,
   treeVert,
+  aoBuildingFrag,
+  aoTreeFrag,
   buildingVert,
   flatVert,
   greenFrag,
@@ -194,6 +196,10 @@ function useShared() {
       uShadowMat: { value: new THREE.Matrix4() },
       uShadowDir: { value: new THREE.Vector3(0, 1, 0) },
       uShadowOn: { value: 0 },
+      /** 지면 차폐 맵 (AoPass가 채움) */
+      uAoMap: { value: null as THREE.Texture | null },
+      uAoMat: { value: new THREE.Matrix4() },
+      uAoOn: { value: 0 },
     }),
     [],
   )
@@ -237,7 +243,9 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
     const tree = new THREE.ShaderMaterial({ vertexShader: treeVert, fragmentShader: treeFrag, uniforms: { ...shared, uOwn: { value: rects.high } }, transparent: true, depthWrite: true })
     const buildingShadow = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: shadowBuildingFrag, uniforms: building.uniforms, side: THREE.DoubleSide })
     const treeShadow = new THREE.ShaderMaterial({ vertexShader: treeVert, fragmentShader: shadowTreeFrag, uniforms: tree.uniforms })
-    return { high: set('high'), mid: set('mid'), low: set('low'), building, tree, buildingShadow, treeShadow }
+    const buildingAo = new THREE.ShaderMaterial({ vertexShader: buildingVert, fragmentShader: aoBuildingFrag, uniforms: building.uniforms, side: THREE.DoubleSide })
+    const treeAo = new THREE.ShaderMaterial({ vertexShader: treeVert, fragmentShader: aoTreeFrag, uniforms: tree.uniforms, side: THREE.DoubleSide })
+    return { high: set('high'), mid: set('mid'), low: set('low'), building, tree, buildingShadow, treeShadow, buildingAo, treeAo }
   }, [shared, rects])
   useEffect(() => () => {
     for (const set of [mats.high, mats.mid, mats.low]) for (const m of Object.values(set)) m.dispose()
@@ -245,6 +253,8 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
     mats.tree.dispose()
     mats.buildingShadow.dispose()
     mats.treeShadow.dispose()
+    mats.buildingAo.dispose()
+    mats.treeAo.dispose()
   }, [mats])
 
   // 그리는 순서: 개략 → 상세, 물 → 녹지 → 도로 → 건물
@@ -266,10 +276,10 @@ function TileLayers({ tiles, shared, rects }: { tiles: TileGeoms[]; shared: Shar
         ),
       )}
       {tiles.map((t) =>
-        t.buildings ? <mesh key={`${t.key}-b`} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} userData={{ shadowMat: mats.buildingShadow }} /> : null,
+        t.buildings ? <mesh key={`${t.key}-b`} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} userData={{ shadowMat: mats.buildingShadow, aoMat: mats.buildingAo }} /> : null,
       )}
       {tiles.map((t) =>
-        t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} userData={{ shadowMat: mats.treeShadow }} /> : null,
+        t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} userData={{ shadowMat: mats.treeShadow, aoMat: mats.treeAo }} /> : null,
       )}
     </>
   )
@@ -358,6 +368,79 @@ function ShadowPass({ shared }: { shared: Shared }) {
     scene.fog = prevFog
     for (const [m, mat] of swapped) m.material = mat
     for (const o of hidden) o.visible = true
+  }, -1)
+  return null
+}
+
+/** userData[key] 재질이 있는 메시만 그 재질로 rt에 그린다 (나머지는 잠깐 숨김) */
+function renderSubset(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, rt: THREE.WebGLRenderTarget, key: 'shadowMat' | 'aoMat') {
+  const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = []
+  const hidden: THREE.Object3D[] = []
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh && !(o as THREE.Points).isPoints && !(o as THREE.Line).isLine && !(o as THREE.Sprite).isSprite) return
+    const sm = o.userData[key] as THREE.Material | undefined
+    if (sm) {
+      swapped.push([m, m.material])
+      m.material = sm
+    } else if (o.visible) {
+      o.visible = false
+      hidden.push(o)
+    }
+  })
+  const prevTarget = gl.getRenderTarget()
+  const prevClear = gl.getClearColor(new THREE.Color())
+  const prevAlpha = gl.getClearAlpha()
+  const prevBg = scene.background
+  scene.background = null
+  gl.setRenderTarget(rt)
+  gl.setClearColor(0x000000, 0)
+  gl.clear(true, true, false)
+  gl.render(scene, cam)
+  gl.setRenderTarget(prevTarget)
+  gl.setClearColor(prevClear, prevAlpha)
+  scene.background = prevBg
+  for (const [m, mat] of swapped) m.material = mat
+  for (const o of hidden) o.visible = true
+}
+
+const AO_R = 180
+const AO_SIZE = 512
+/** 눈 주변 ±AO_R m를 위에서 내려다본 점유 맵 — 지면 차폐(벽 밑·나무 밑 그늘). 눈높이일 때만, 눈이 움직이면 갱신 */
+function AoPass({ shared }: { shared: Shared }) {
+  const { gl, scene, camera } = useThree()
+  const res = useMemo(() => {
+    const rt = new THREE.WebGLRenderTarget(AO_SIZE, AO_SIZE, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, generateMipmaps: false })
+    const cam = new THREE.OrthographicCamera(-AO_R, AO_R, AO_R, -AO_R, 10, 6000)
+    return { rt, cam }
+  }, [])
+  useEffect(() => {
+    shared.uAoMap.value = res.rt.texture
+    return () => {
+      shared.uAoOn.value = 0
+      shared.uAoMap.value = null
+      res.rt.dispose()
+    }
+  }, [res, shared])
+  const last = useMemo(() => new THREE.Vector3(1e9, 0, 0), [])
+  const frame = useRef(0)
+  useFrame(() => {
+    const want = camera.position.y < 200 ? 1 : 0
+    shared.uAoOn.value = THREE.MathUtils.lerp(shared.uAoOn.value, want, 0.08)
+    if (shared.uAoOn.value < 0.01) return
+    frame.current++
+    // 눈이 움직였을 때, 그리고 건물·나무가 솟는 동안 10프레임마다
+    if (last.distanceTo(camera.position) < 20 && frame.current % 10 !== 0) return
+    last.copy(camera.position)
+    const texel = (AO_R * 2) / AO_SIZE
+    const { rt, cam } = res
+    cam.position.set(Math.round(camera.position.x / texel) * texel, 3000, Math.round(camera.position.z / texel) * texel)
+    cam.up.set(0, 0, -1)
+    cam.lookAt(cam.position.x, 0, cam.position.z)
+    cam.updateMatrixWorld()
+    cam.updateProjectionMatrix()
+    shared.uAoMat.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    renderSubset(gl, scene, cam, rt, 'aoMat')
   }, -1)
   return null
 }
@@ -923,6 +1006,12 @@ function Rig(props: RigProps) {
       shared.uGrow.value = 1
       shared.uClear.value = 1
       ;[L.yaw, L.pitch] = dirYawPitch(new THREE.Vector3(...sky.lookDir))
+      // ?view=방위,고도(°) — 특정 방향으로 시작 (화면 확인·공유용)
+      const view = new URLSearchParams(location.search).get('view')?.split(',').map(Number)
+      if (view && view.length === 2 && view.every(Number.isFinite)) {
+        L.yaw = THREE.MathUtils.degToRad(view[0])
+        L.pitch = THREE.MathUtils.clamp(THREE.MathUtils.degToRad(view[1]), PITCH_MIN, PITCH_MAX)
+      }
       L.fov = END_FOV
       landed.current = true
     } else {
@@ -1421,7 +1510,8 @@ function World(props: MapSceneProps) {
     return d.lengthSq() > 1e-9 ? d.normalize() : new THREE.Vector3(0, 0, -1)
   }, [sky.below, sky.lookDir, moonDir])
   const insetRef = useRef<Inset>({ top: 64, right: 56, bottom: 120, left: 56 })
-  insetRef.current = size.width < 700 ? { top: 64, right: 30, bottom: 190, left: 30 } : { top: 76, right: 60, bottom: 175, left: 60 }
+  // 모바일은 위쪽 HUD가 두 줄(이동 버튼 · 달 크기/날씨)이라 표식을 그 아래로
+  insetRef.current = size.width < 700 ? { top: 116, right: 30, bottom: 190, left: 30 } : { top: 76, right: 60, bottom: 175, left: 60 }
 
   const moonAz = useMemo(() => ((Math.atan2(sky.lookDir[0], -sky.lookDir[2]) * 180) / Math.PI + 360) % 360, [sky.lookDir])
   const sunAz = useMemo(() => ((Math.atan2(sky.sunDir[0], -sky.sunDir[2]) * 180) / Math.PI + 360) % 360, [sky.sunDir])
@@ -1486,6 +1576,7 @@ function World(props: MapSceneProps) {
       />
       <TileLayers tiles={tiles} shared={shared} rects={rects} />
       <ShadowPass shared={shared} />
+      <AoPass shared={shared} />
       <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} />
       <Beam az={moonAz} color={TOKENS.halo} opacity={sky.below ? 0.8 : 1} dashed={sky.below} pin={pin} scaleRef={scaleRef} />
       <Compass pin={pin} scaleRef={scaleRef} />
@@ -1539,8 +1630,12 @@ export default function MapScene(props: MapSceneProps) {
       <World {...props} />
       {/* 블룸(달 헤일로·밝은 별) — 하늘을 올려다볼 때만 (지도에선 비용 아낌) */}
       {(props.mode === 'ground' || props.mode === 'descent') && (
-        <EffectComposer multisampling={0} enableNormalPass={false}>
+        <EffectComposer multisampling={4} enableNormalPass={false}>
           <Bloom mipmapBlur luminanceThreshold={0.62} luminanceSmoothing={0.2} intensity={0.55} radius={0.7} />
+          {/* 색 보정: 살짝 대비·채도를 올려 물 빠진 느낌 없애고, 가장자리를 어둡게 모아 시선을 가운데로 */}
+          <BrightnessContrast brightness={-0.01} contrast={0.12} />
+          <HueSaturation saturation={0.1} />
+          <Vignette offset={0.32} darkness={0.42} />
         </EffectComposer>
       )}
     </Canvas>

@@ -20,7 +20,6 @@ import TimeScrubber from './TimeScrubber'
 import { InPanel, usePanelSlot } from './panelSlot'
 import Legend from './Legend'
 import { PRESETS, type WeatherHour, fetchWeather, weatherAt } from '../data/weather'
-import { gyro, gyroSupported, onGyro, startGyro, stopGyro } from '../scenes/common/gyro'
 
 export const loadMapScene = () => import('../scenes/Map/MapScene')
 const MapScene = lazy(loadMapScene)
@@ -154,23 +153,19 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const [interacted, setInteracted] = useState(false)
   const onInteract = useCallback(() => setInteracted(true), [])
   const touchDevice = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
-  // 자이로 (모바일): 버튼으로만 켬 — iOS 권한은 사용자 제스처 안에서
-  const gyroOk = useMemo(gyroSupported, [])
-  const [gyroOn, setGyroOn] = useState(false)
-  const [gyroFail, setGyroFail] = useState(false)
-  useEffect(() => onGyro(setGyroOn), [])
-  useEffect(() => {
-    if (mode !== 'ground') stopGyro()
-  }, [mode])
-  useEffect(() => () => stopGyro(), [])
-  const toggleGyro = async () => {
-    if (gyro.on) return stopGyro()
-    const ok = await startGyro()
-    setGyroFail(!ok)
-    if (ok) setInteracted(true)
-  }
 
   const active = mode !== 'hidden'
+  // 모바일: 화면을 끌어 둘러볼 때 페이지가 스크롤되지 않게 (iOS Safari는 touch-action만으론 새는 경우가 있음)
+  const stageRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el || !active) return
+    const stop = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault()
+    }
+    el.addEventListener('touchmove', stop, { passive: false })
+    return () => el.removeEventListener('touchmove', stop)
+  }, [active])
   const name = placeDisplayName(place, t.location.default) ?? fmtLatLon(place.lat, place.lon)
   const deg = (a: number) => `${t.compass[compassIndex(a)]} ${Math.round(a)}°`
   const status = look.below
@@ -190,7 +185,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   )
 
   return (
-    <section className={`map-stage map-stage-${mode}`} aria-label={t.stages.map} data-active={active} aria-hidden={!active}>
+    <section ref={stageRef} className={`map-stage map-stage-${mode}`} aria-label={t.stages.map} data-active={active} aria-hidden={!active}>
       <SceneBoundary fallback={fallback}>
           <Suspense fallback={null}>
             <MapScene
@@ -377,15 +372,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
                 {t.ground.realSize}
               </button>
             </div>
-            {gyroOk && (
-              <button className={`gyro-btn${gyroOn ? ' is-on' : ''}`} aria-pressed={gyroOn} onClick={toggleGyro} title={gyroFail ? t.ground.gyroDenied : undefined}>
-                <svg viewBox="0 0 16 16" aria-hidden>
-                  <rect x="5" y="2" width="6" height="12" rx="1.4" />
-                  <path d="M2 6a6 6 0 0 0 0 4M14 6a6 6 0 0 1 0 4" />
-                </svg>
-                <span>{gyroFail ? t.ground.gyroDenied : t.ground.gyro}</span>
-              </button>
-            )}
             {weather && (
               <p className="ground-wx" title={t.weather.source}>
                 <span className="eyebrow">{t.weather.label}</span>

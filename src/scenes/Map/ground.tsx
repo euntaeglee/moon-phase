@@ -221,7 +221,8 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
   // 달은 건물·나무(renderOrder 30~31) 위에 그린다 — 건물이 달을 가리지 않게 (깊이 테스트 없음)
   return (
     <>
-      <mesh ref={glow} material={mats.glow} renderOrder={33} frustumCulled={false} raycast={() => null}>
+      {/* 헤일로(대기 산란)는 달 원반 앞 — 어두운 면이 검은 구멍처럼 헤일로를 뚫지 않게 */}
+      <mesh ref={glow} material={mats.glow} renderOrder={35} frustumCulled={false} raycast={() => null}>
         <planeGeometry args={[2, 2]} />
       </mesh>
       <mesh ref={sphere} material={mats.moon} matrixAutoUpdate={false} renderOrder={34} frustumCulled={false} raycast={() => null}>
@@ -341,13 +342,14 @@ export function HorizonRing({ opacityRef }: { opacityRef: RefObject<number> }) {
     }
     return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
   }, [])
-  const mat = useMemo(() => new THREE.LineBasicMaterial({ color: C(TOKENS.moon), transparent: true, opacity: 0, depthTest: false, depthWrite: false }), [])
+  // 깊이 검사: 건물·나무 뒤로 숨어 트인 지평선에만 보임 (장면을 가로지르는 줄이 되지 않게)
+  const mat = useMemo(() => new THREE.LineBasicMaterial({ color: C(TOKENS.moon), transparent: true, opacity: 0, depthTest: true, depthWrite: false }), [])
   useEffect(() => () => (geom.dispose(), mat.dispose()), [geom, mat])
   const ref = useRef<THREE.LineSegments>(null)
   const { camera } = useThree()
   useFrame(() => {
     ref.current?.position.copy(camera.position)
-    mat.opacity = 0.3 * (opacityRef.current ?? 0)
+    mat.opacity = 0.2 * (opacityRef.current ?? 0)
   })
   return <lineSegments ref={ref} geometry={geom} material={mat} renderOrder={50} frustumCulled={false} raycast={() => null} />
 }

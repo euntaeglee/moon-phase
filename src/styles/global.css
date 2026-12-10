@@ -69,6 +69,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* 앱은 한 화면 — 캔버스를 끄는 손가락이 페이지를 스크롤·당겨 새로고침하지 않게 */
+html, body { overflow: hidden; overscroll-behavior: none; }
 body {
   background: var(--ink-0);
   color: var(--moon);
