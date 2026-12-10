@@ -35,6 +35,7 @@ import {
 import { TOKENS } from '../../styles/tokens'
 import { useAdaptiveDpr } from '../common/perf'
 import { loadLandMask } from './landMask'
+import { EARTH_MAP_WAIT_MS, type EarthMaps, loadEarthMaps } from './earthMaps'
 import { labelTier } from './lod'
 import { handoff } from '../../store/handoff'
 import { PLACES } from '../../data/places'
@@ -125,7 +126,11 @@ function useSky(time: number) {
 const cloudDays = (time: number) => (time / 86_400_000) % 3650
 
 /* ───────── 지구 (실사 표면 · 도시 불빛 · 클릭으로 위치 선택) ───────── */
-function Earth({ sun, time, mask, onPick }: { sun: THREE.Vector3; time: number; mask: THREE.Texture | null; onPick: (lat: number, lon: number) => void }) {
+/** 낮 지도 밝기 배율 — Blue Marble(sRGB→선형)을 기존 절차적 표면과 비슷한 노출로 */
+const DAY_GAIN = 1.25
+const NO_MAPS: EarthMaps = { day: null, night: null, clouds: null }
+
+function Earth({ sun, time, mask, maps, onPick }: { sun: THREE.Vector3; time: number; mask: THREE.Texture | null; maps: EarthMaps; onPick: (lat: number, lon: number) => void }) {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -134,6 +139,13 @@ function Earth({ sun, time, mask, onPick }: { sun: THREE.Vector3; time: number; 
         uniforms: {
           uMask: { value: null as THREE.Texture | null },
           uHasMask: { value: 0 },
+          uDay: { value: null as THREE.Texture | null },
+          uHasDay: { value: 0 },
+          uDayGain: { value: DAY_GAIN },
+          uNight: { value: null as THREE.Texture | null },
+          uHasNight: { value: 0 },
+          uCloudMap: { value: null as THREE.Texture | null },
+          uHasCloudMap: { value: 0 },
           uSun: { value: new THREE.Vector3() },
           uTime: { value: 0 },
           uDeep: { value: C(TOKENS.earthDeep) },
@@ -157,6 +169,7 @@ function Earth({ sun, time, mask, onPick }: { sun: THREE.Vector3; time: number; 
   mat.uniforms.uTime.value = cloudDays(time)
   mat.uniforms.uMask.value = mask
   mat.uniforms.uHasMask.value = mask ? 1 : 0
+  setMaps(mat, maps)
   const { gl } = useThree()
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return // 드래그였으면 무시
@@ -172,8 +185,21 @@ function Earth({ sun, time, mask, onPick }: { sun: THREE.Vector3; time: number; 
   )
 }
 
-/* ───────── 구름 (위도별 바람으로 흐르고, 소용돌이가 피었다 짐) ───────── */
-function Clouds({ sun, time }: { sun: THREE.Vector3; time: number }) {
+/** 실제 지도 uniform 갱신 — 없는 레이어는 셰이더가 절차적으로 */
+function setMaps(mat: THREE.ShaderMaterial, maps: EarthMaps) {
+  const u = mat.uniforms
+  if (u.uDay) {
+    u.uDay.value = maps.day
+    u.uHasDay.value = maps.day ? 1 : 0
+  }
+  u.uNight.value = maps.night
+  u.uHasNight.value = maps.night ? 1 : 0
+  u.uCloudMap.value = maps.clouds
+  u.uHasCloudMap.value = maps.clouds ? 1 : 0
+}
+
+/* ───────── 구름 (실제 구름 지도를 위도별 바람으로 흘림 · 없으면 절차적 소용돌이) ───────── */
+function Clouds({ sun, time, maps }: { sun: THREE.Vector3; time: number; maps: EarthMaps }) {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -185,6 +211,11 @@ function Clouds({ sun, time }: { sun: THREE.Vector3; time: number }) {
           uCloud: { value: C(TOKENS.earthCloud) },
           uDusk: { value: C(TOKENS.dusk) },
           uInk1: { value: C(TOKENS.ink1) },
+          uCity: { value: C(TOKENS.cityLight) },
+          uNight: { value: null as THREE.Texture | null },
+          uHasNight: { value: 0 },
+          uCloudMap: { value: null as THREE.Texture | null },
+          uHasCloudMap: { value: 0 },
         },
         transparent: true,
         premultipliedAlpha: true,
@@ -195,6 +226,7 @@ function Clouds({ sun, time }: { sun: THREE.Vector3; time: number }) {
   useEffect(() => () => mat.dispose(), [mat])
   mat.uniforms.uSun.value.copy(sun)
   mat.uniforms.uTime.value = cloudDays(time)
+  setMaps(mat, maps)
   return (
     <mesh material={mat} scale={1.009} raycast={() => null} renderOrder={1}>
       <sphereGeometry args={[1, 160, 120]} />
@@ -1025,6 +1057,18 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       live = false
     }
   }, [])
+  // 실제 지도(낮·밤·구름) — 첫 단계가 끝나거나 EARTH_MAP_WAIT_MS 지나면 화면 시작, 실패한 레이어는 절차적
+  const { gl } = useThree()
+  const [maps, setEarthMaps] = useState<EarthMaps>(NO_MAPS)
+  const [mapsSettled, setMapsSettled] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setMapsSettled(true), EARTH_MAP_WAIT_MS)
+    const stop = loadEarthMaps(Math.min(8, gl.capabilities.getMaxAnisotropy()), setEarthMaps, () => setMapsSettled(true))
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
+  }, [gl])
 
   const k = ORBIT_R / MEAN_MOON_R
   // 지구는 자전하지 않고 내 위치가 늘 정면 — 해·달·궤도만 관성 좌표(spin0 시점)로 그 둘레를 돈다.
@@ -1061,8 +1105,8 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       <Meteors reducedMotion={reducedMotion} />
       {/* 지구(고정): 시간을 돌려도 지구는 멈춰 있고 달만 고리를 따라 공전 */}
       <group>
-        <Earth sun={sunEarth} time={time} mask={mask ?? null} onPick={onPick} />
-        <Clouds sun={sunEarth} time={time} />
+        <Earth sun={sunEarth} time={time} mask={mask ?? null} maps={maps} onPick={onPick} />
+        <Clouds sun={sunEarth} time={time} maps={maps} />
         <Atmosphere sun={sunEarth} />
         <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
@@ -1081,7 +1125,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       />
       <CameraRig target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
-      {mask !== undefined && <Ready onReady={onReady} />}
+      {mask !== undefined && mapsSettled && <Ready onReady={onReady} />}
     </>
   )
 }

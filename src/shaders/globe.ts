@@ -522,11 +522,50 @@ const CLOUDS = /* glsl */ `
   }
 `
 
+/**
+ * 실제 구름 지도(Blue Marble Clouds) — 지오메트리 uv로 샘플(이음매 없음), 위도별 바람으로 흘림.
+ * 정지 사진이라 흐름 지도 방식(두 위상 교차)으로 끝없이 흘러도 늘어나지 않게, 짧은 주기라 겹침이 거의 안 보임.
+ * 지도 해상도(약 20km/px)보다 가까이 보면 절차적 잔결로 가장자리를 쪼갬. 지도가 없으면 절차적 cloudField.
+ */
+const REAL_CLOUDS = /* glsl */ `
+  uniform sampler2D uCloudMap;
+  uniform float uHasCloudMap;
+  /** 지오메트리 uv → 등장방형 지도 uv (구 지오메트리 u=0 은 경도 −90°) */
+  vec2 mapUv(vec2 g) { return vec2(g.x + 0.25, g.y); }
+  float cloudTex(vec2 uv, float lat, float t) {
+    float wind = zonalWind(abs(lat)) / 6.2831853; // 바퀴/일
+    const float T = 0.6;
+    float a = fract(t / T), b = fract(t / T + 0.5);
+    float ca = texture2D(uCloudMap, uv - vec2(wind * a * T, 0.0)).r;
+    float cb = texture2D(uCloudMap, uv - vec2(wind * b * T, 0.0)).r;
+    return mix(ca, cb, abs(a - 0.5) * 2.0);
+  }
+  float realCloud(vec3 n, vec2 uv, float t) {
+    float raw = cloudTex(uv, asin(clamp(n.y, -1.0, 1.0)), t);
+    // 옅은 안개(지도 하위 40%)는 거의 투명하게 — 대륙·바다가 뿌옇게 덮이지 않게
+    float c = pow(smoothstep(0.12, 0.72, raw), 1.35);
+    // 잔결: 반투명한 가장자리만 쪼개고(c(1−c)), 시간 따라 천천히 피었다 짐
+    float e = fbm3(n * 46.0 + vec3(0.0, 0.0, t * 0.35)) - 0.5;
+    e += (vnoise(n * 160.0 + t * 0.6) - 0.5) * 0.5;
+    return clamp(c + e * c * (1.0 - c) * 2.2, 0.0, 1.0);
+  }
+  /** n2 가 n 근처일 때 지도 uv 차이 (경도 랩 처리) */
+  vec2 uvDelta(vec3 n, vec3 n2) {
+    float dl = atan(n2.x, n2.z) - atan(n.x, n.z);
+    dl -= 6.2831853 * floor(dl / 6.2831853 + 0.5);
+    return vec2(dl / 6.2831853, (asin(clamp(n2.y, -1.0, 1.0)) - asin(clamp(n.y, -1.0, 1.0))) / 3.14159265);
+  }
+  float cloudAt(vec3 n, vec2 uv, float t) { return uHasCloudMap > 0.5 ? realCloud(n, uv, t) : cloudField(n, t); }
+  float cloudNear(vec3 n, vec3 n2, vec2 uv, float t) { return uHasCloudMap > 0.5 ? realCloud(n2, uv + uvDelta(n, n2), t) : cloudField(n2, t); }
+`
+
 export const earthVert = /* glsl */ `
   varying vec3 vN;
   varying vec3 vView;
+  varying vec2 vUv;
   void main() {
     vN = normalize(position);
+    vUv = uv;
     vec4 w = modelMatrix * vec4(position, 1.0);
     vView = transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz);
     gl_Position = projectionMatrix * viewMatrix * w;
@@ -534,7 +573,8 @@ export const earthVert = /* glsl */ `
 `
 
 /**
- * 지구 표면 — 육지 마스크(Natural Earth, R=육지 G=해안 거리)에서 위도·건조도로 생물군계(열대림·초원·사막·타이가·툰드라·빙상),
+ * 지구 표면 — 실제 지도(NASA Blue Marble NG 12월 · Black Marble 2016 도시 불빛 · Blue Marble Clouds)가 있으면 그것으로,
+ * 없으면(레이어별) 절차적으로: 육지 마스크(Natural Earth, R=육지 G=해안 거리)에서 위도·건조도로 생물군계(열대림·초원·사막·타이가·툰드라·빙상),
  * 대륙붕 얕은 바다, 바다의 햇빛 반사, 구름 그림자, 대기 산란, 밤 쪽 도시 불빛(해안·온대에 몰리게).
  */
 export const earthFrag = /* glsl */ `
@@ -543,11 +583,18 @@ export const earthFrag = /* glsl */ `
   uniform vec3 uSun;
   uniform float uTime;
   uniform vec3 uDeep, uShallow, uForest, uSteppe, uDesert, uTundra, uIce, uAtmo, uCity, uDusk, uHalo, uInk0;
+  uniform sampler2D uDay;
+  uniform float uHasDay;
+  uniform float uDayGain;
+  uniform sampler2D uNight;
+  uniform float uHasNight;
   varying vec3 vN;
   varying vec3 vView;
+  varying vec2 vUv;
   const float DEG = 0.017453292519943295;
   ${NOISE}
   ${CLOUDS}
+  ${REAL_CLOUDS}
   vec2 uvOf(float lat, float lon) { return vec2(fract((lon + 180.0) / 360.0), (90.0 - lat) / 180.0); }
   vec3 dirOf(float lat, float lon) { lat *= DEG; lon *= DEG; return vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon)); }
   /** 각거리 r°짜리 부드러운 얼룩 */
@@ -597,47 +644,59 @@ export const earthFrag = /* glsl */ `
     float lon = atan(n.x, n.z) / DEG;
     float alat = abs(lat);
     vec2 uv = uvOf(lat, lon);
+    vec2 tuv = mapUv(vUv); // 실제 지도용(이음매 없는 지오메트리 uv)
     vec2 m = uHasMask > 0.5 ? texture2D(uMask, uv).rg : vec2(0.0);
     float land = smoothstep(0.35, 0.65, m.r);
     float inland = clamp(m.g * 255.0 / 20.0 / 9.0, 0.0, 1.0);
-    // 대륙붕: 주변 0.7° 안에 육지가 얼마나 있나
-    float shelf = 0.0;
-    if (uHasMask > 0.5) {
-      float k = 0.7 / 360.0;
-      float kc = k / max(cos(lat * DEG), 0.2);
-      shelf += texture2D(uMask, uv + vec2(kc, 0.0)).r + texture2D(uMask, uv - vec2(kc, 0.0)).r;
-      shelf += texture2D(uMask, uv + vec2(0.0, k * 2.0)).r + texture2D(uMask, uv - vec2(0.0, k * 2.0)).r;
-      shelf += texture2D(uMask, uv + vec2(kc, k * 2.0) * 0.7).r + texture2D(uMask, uv - vec2(kc, k * 2.0) * 0.7).r;
-      shelf /= 6.0;
-    }
     float nz = fbm5(n * 7.0);
-    float nz2 = vnoise(n * 60.0);
-    // 바다
-    vec3 ocean = mix(uDeep, uShallow, smoothstep(0.0, 0.6, shelf) * 0.55);
-    ocean *= 0.85 + 0.25 * fbm3(n * 9.0);
-    // 육지 생물군계
-    // 경계를 두 크기의 노이즈로 비틀어 둥근 얼룩 티가 안 나게
-    vec3 wn = normalize(n + (vec3(fbm3(n * 3.0 + 1.0), fbm3(n * 3.0 + 8.0), fbm3(n * 3.0 + 15.0)) - 0.5) * 0.32
-                          + (vec3(vnoise(n * 14.0), vnoise(n * 14.0 + 4.0), vnoise(n * 14.0 + 9.0)) - 0.5) * 0.05);
-    float arid = drylands(wn) * (0.75 + 0.55 * inland) + (nz - 0.5) * 0.45;
-    arid = clamp(arid, 0.0, 1.0);
-    float mott = fbm3(n * 24.0);
-    vec3 lc = mix(uForest, uSteppe, smoothstep(0.1, 0.55, arid + (mott - 0.5) * 0.35));
-    lc = mix(lc, uDesert, smoothstep(0.42, 0.85, arid + (mott - 0.5) * 0.15));
-    lc = mix(lc, uForest * 0.8, smoothstep(48.0, 56.0, alat) * (1.0 - smoothstep(63.0, 68.0, alat))); // 타이가
-    lc = mix(lc, uTundra, smoothstep(62.0, 70.0, alat + (nz - 0.5) * 8.0));
-    float ice = smoothstep(73.0, 78.0, alat + (nz - 0.5) * 10.0);
-    ice = max(ice, step(lat, -60.0));
-    ice = max(ice, step(59.5, lat) * step(-74.0, lon) * step(lon, -11.0) * smoothstep(0.1, 0.35, inland)); // 그린란드
-    lc = mix(lc, uIce, ice);
-    lc *= 0.72 + 0.45 * nz + 0.18 * (mott - 0.5) + 0.1 * (nz2 - 0.5);
-    vec3 alb = mix(ocean, lc, land);
+    vec3 alb;
+    float ice = 0.0;
+    float arid = 0.0;
+    if (uHasDay > 0.5) {
+      // NASA Blue Marble NG 12월 (지형·해저 음영 포함). 마스크가 없으면 색으로 바다 판정
+      vec3 t = texture2D(uDay, tuv).rgb;
+      if (uHasMask < 0.5) land = 1.0 - smoothstep(0.004, 0.03, t.b - max(t.r, t.g) * 0.9);
+      // 바다는 토큰 심해색 쪽으로 살짝 — 사진 그대로보다 사이트 팔레트와 어울리게
+      t = mix(t, t * 0.6 + uDeep * 0.55, (1.0 - land) * 0.35);
+      alb = t * uDayGain;
+    } else {
+      // ── 절차적 표면 (지도를 못 불러왔을 때) ──
+      // 대륙붕: 주변 0.7° 안에 육지가 얼마나 있나
+      float shelf = 0.0;
+      if (uHasMask > 0.5) {
+        float k = 0.7 / 360.0;
+        float kc = k / max(cos(lat * DEG), 0.2);
+        shelf += texture2D(uMask, uv + vec2(kc, 0.0)).r + texture2D(uMask, uv - vec2(kc, 0.0)).r;
+        shelf += texture2D(uMask, uv + vec2(0.0, k * 2.0)).r + texture2D(uMask, uv - vec2(0.0, k * 2.0)).r;
+        shelf += texture2D(uMask, uv + vec2(kc, k * 2.0) * 0.7).r + texture2D(uMask, uv - vec2(kc, k * 2.0) * 0.7).r;
+        shelf /= 6.0;
+      }
+      float nz2 = vnoise(n * 60.0);
+      vec3 ocean = mix(uDeep, uShallow, smoothstep(0.0, 0.6, shelf) * 0.55);
+      ocean *= 0.85 + 0.25 * fbm3(n * 9.0);
+      // 경계를 두 크기의 노이즈로 비틀어 둥근 얼룩 티가 안 나게
+      vec3 wn = normalize(n + (vec3(fbm3(n * 3.0 + 1.0), fbm3(n * 3.0 + 8.0), fbm3(n * 3.0 + 15.0)) - 0.5) * 0.32
+                            + (vec3(vnoise(n * 14.0), vnoise(n * 14.0 + 4.0), vnoise(n * 14.0 + 9.0)) - 0.5) * 0.05);
+      arid = drylands(wn) * (0.75 + 0.55 * inland) + (nz - 0.5) * 0.45;
+      arid = clamp(arid, 0.0, 1.0);
+      float mott = fbm3(n * 24.0);
+      vec3 lc = mix(uForest, uSteppe, smoothstep(0.1, 0.55, arid + (mott - 0.5) * 0.35));
+      lc = mix(lc, uDesert, smoothstep(0.42, 0.85, arid + (mott - 0.5) * 0.15));
+      lc = mix(lc, uForest * 0.8, smoothstep(48.0, 56.0, alat) * (1.0 - smoothstep(63.0, 68.0, alat))); // 타이가
+      lc = mix(lc, uTundra, smoothstep(62.0, 70.0, alat + (nz - 0.5) * 8.0));
+      ice = smoothstep(73.0, 78.0, alat + (nz - 0.5) * 10.0);
+      ice = max(ice, step(lat, -60.0));
+      ice = max(ice, step(59.5, lat) * step(-74.0, lon) * step(lon, -11.0) * smoothstep(0.1, 0.35, inland)); // 그린란드
+      lc = mix(lc, uIce, ice);
+      lc *= 0.72 + 0.45 * nz + 0.18 * (mott - 0.5) + 0.1 * (nz2 - 0.5);
+      alb = mix(ocean, lc, land);
+    }
 
     // 조명
     float d = dot(n, uSun);
     float dayK = smoothstep(-0.1, 0.12, d);
-    float cl = cloudField(n, uTime);
-    float shadow = cloudField(normalize(n + uSun * 0.012), uTime);
+    float cl = cloudAt(n, tuv, uTime);
+    float shadow = cloudNear(n, normalize(n + uSun * 0.012), tuv, uTime);
     float diff = clamp(d * 1.05 + 0.03, 0.0, 1.0) * (1.0 - 0.5 * shadow);
     vec3 col = alb * diff * 1.35;
     // 바다 햇빛 반사 (구름이 덮으면 사라짐)
@@ -648,14 +707,25 @@ export const earthFrag = /* glsl */ `
     float mu = max(dot(n, v), 0.0);
     float fres = pow(1.0 - mu, 2.2);
     col = mix(col, uAtmo * (0.25 + 0.75 * dayK), fres * 0.6 * smoothstep(-0.25, 0.3, d));
-    col += uDusk * exp(-pow((d + 0.02) / 0.07, 2.0)) * 0.09;
-    // 밤: 도시 불빛 — 사람이 사는 곳(얼음·깊은 사막·극지 제외, 해안일수록 많이)
-    float habit = land * (1.0 - ice) * (1.0 - 0.95 * smoothstep(0.35, 0.7, arid)) * (1.0 - smoothstep(52.0, 62.0, alat));
-    // 해안·강 유역에 몰리고 내륙 깊숙이는 드묾, 큰 규모로 듬성듬성(인구 밀집 지역)
-    habit *= mix(1.5, 0.3, smoothstep(0.0, 0.9, inland)) * smoothstep(0.3, 0.58, fbm3(n * 4.0 + 2.0) + 0.1 * (1.0 - inland));
-    float lights = cityLights(n) * habit;
-    float night = 1.0 - smoothstep(-0.12, 0.04, d);
-    col += uCity * lights * night * (1.0 - 0.75 * cl) * 3.4;
+    // 해질녘 띠: 절차적 표면에선 또렷하게, 실제 지도에선 아주 옅게(우주에서 본 명암 경계엔 빛나는 띠가 없음 — 붉은빛은 구름·대기 림 몫)
+    col += uDusk * exp(-pow((d + 0.01) / (uHasDay > 0.5 ? 0.035 : 0.07), 2.0)) * (uHasDay > 0.5 ? 0.006 : 0.09);
+    // 밤: 도시 불빛 — 해가 지평선 아래로 내려가며(시민 박명 → 밤) 차례로 켜짐
+    float night = 1.0 - smoothstep(-0.12, 0.03, d);
+    float lights;
+    if (uHasNight > 0.5) {
+      // NASA Black Marble 2016 (불빛 밝기만 추출) — 밝은 도심은 흰빛, 변두리는 토큰 나트륨등 색
+      float L = texture2D(uNight, tuv).r;
+      lights = L * L * 1.1;
+      vec3 lc = mix(uCity, uHalo, smoothstep(0.35, 0.95, L));
+      // 구름 아래 불빛은 흐려지고 구름이 은은히 비침
+      col += lc * lights * night * (1.0 - 0.7 * cl) * 2.6;
+    } else {
+      // 절차적 불빛: 사람이 사는 곳(얼음·깊은 사막·극지 제외, 해안일수록 많이)
+      float habit = land * (1.0 - ice) * (1.0 - 0.95 * smoothstep(0.35, 0.7, arid)) * (1.0 - smoothstep(52.0, 62.0, alat));
+      habit *= mix(1.5, 0.3, smoothstep(0.0, 0.9, inland)) * smoothstep(0.3, 0.58, fbm3(n * 4.0 + 2.0) + 0.1 * (1.0 - inland));
+      lights = cityLights(n) * habit;
+      col += uCity * lights * night * (1.0 - 0.75 * cl) * 3.4;
+    }
     // 밤 쪽: 대륙 윤곽이 은은히 읽히게 (대기광·별빛) + 바탕은 잉크색
     col += uAtmo * land * night * 0.012;
     col = max(col, uInk0 * 0.6);
@@ -670,26 +740,40 @@ export const cloudVert = earthVert
 export const cloudFrag = /* glsl */ `
   uniform vec3 uSun;
   uniform float uTime;
-  uniform vec3 uCloud, uDusk, uInk1;
+  uniform vec3 uCloud, uDusk, uInk1, uCity;
+  uniform sampler2D uNight;
+  uniform float uHasNight;
   varying vec3 vN;
   varying vec3 vView;
+  varying vec2 vUv;
   ${NOISE}
   ${CLOUDS}
+  ${REAL_CLOUDS}
   void main() {
     vec3 n = normalize(vN);
     vec3 v = normalize(vView);
-    float c = cloudField(n, uTime);
+    vec2 tuv = mapUv(vUv);
+    float c = cloudAt(n, tuv, uTime);
     if (c < 0.01) discard;
     float d = dot(n, uSun);
     // 해 쪽으로 살짝 옮긴 지점과 비교 → 구름 뭉치의 해 반대편이 어두움 (입체감)
-    float c2 = cloudField(normalize(n + uSun * 0.008), uTime);
+    float c2 = cloudNear(n, normalize(n + uSun * 0.008), tuv, uTime);
     float self = 1.0 - 0.4 * clamp(c2 - c + 0.15, 0.0, 1.0);
     float lit = smoothstep(-0.12, 0.35, d);
     vec3 col = uCloud * lit * self * 1.15;
-    col += uDusk * exp(-pow((d - 0.02) / 0.09, 2.0)) * 0.35 * c;
-    col = mix(uInk1 * 0.5, col, smoothstep(-0.2, 0.05, d));
+    // 해질녘 구름은 더하는 대신 물들임 (탁한 갈색 띠 없이 밝은 구름만 분홍·주황빛)
+    col *= mix(vec3(1.0), uDusk * 1.35, exp(-pow((d - 0.03) / 0.08, 2.0)) * 0.7);
+    float dayC = smoothstep(-0.2, 0.05, d);
+    col = mix(uInk1 * 0.5, col, dayC);
+    // 밤: 아래 도시 불빛이 구름 밑면을 은은히 물들임
+    if (uHasNight > 0.5) {
+      float L = texture2D(uNight, tuv, 2.5).r;
+      col += uCity * L * L * (1.0 - smoothstep(-0.12, 0.03, d)) * 0.35;
+    }
     float mu = max(dot(n, v), 0.0);
     float a = c * (0.88 - 0.25 * pow(1.0 - mu, 4.0));
+    // 밤 쪽 구름은 엷게 — 아래 도시 불빛을 검은 얼룩으로 가리지 않게 (흐림은 표면 셰이더에서 불빛을 줄여 표현)
+    a *= mix(0.3, 1.0, dayC);
     gl_FragColor = vec4(col * a, a);
     #include <colorspace_fragment>
   }
