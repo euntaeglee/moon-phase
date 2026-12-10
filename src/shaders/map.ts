@@ -1217,8 +1217,10 @@ export const pointCloudVert = /* glsl */ `
     vDist = length(w.xyz - cameraPosition);
     gl_Position = projectionMatrix * mv;
     // '가장 가까운 겹'을 15 m 앞에 있는 것처럼: 가까운 것이 멀어도 크고 밝게 (최대 6배)
-    float boost = clamp(uNearD / 15.0, 1.0, 6.0);
-    float rel = vDist / max(uNearD, 1.0);            // 1 = 가장 가까운 겹
+    // 하강·지도(위에서)일 땐 카메라 높이가 곧 '가장 가까운 거리'
+    float nearD = max(uNearD, cameraPosition.y);
+    float boost = clamp(nearD / 15.0, 1.0, 6.0);
+    float rel = vDist / max(nearD, 1.0);             // 1 = 가장 가까운 겹
     vNearK = boost * exp(-(rel - 1.0) * 0.9);
     vNearK = max(vNearK, 1.0);
     bool isFlat = vKind > 1.5 && vKind < 5.5; // (flat은 GLSL 예약어)
@@ -1259,7 +1261,7 @@ export const pointCloudFrag = /* glsl */ `
     if (shape < 0.02) discard;
     float kind = vKind;
     // 가까움: 실제 거리 + '가장 가까운 겹' 보정 (근처에 아무것도 없어도 가장 가까운 것은 밝게)
-    float near = max(exp(-vDist / 380.0), clamp((vNearK - 1.0) / 2.0, 0.0, 0.9));
+    float near = max(exp(-max(vDist - cameraPosition.y, 0.0) / 380.0), clamp((vNearK - 1.0) / 2.0, 0.0, 0.9));
     float mid = exp(-vDist / 1600.0);
     float hasN = step(0.5, length(vN));
     float moonF = max(dot(normalize(vN + 1e-4), uMoonDir), 0.0) * hasN;
@@ -1321,6 +1323,8 @@ export const pointCloudFrag = /* glsl */ `
     b *= mix(1.0, smoothstep(0.0, 0.02, elev), smoothstep(60.0, 600.0, vDist));
     // 땅·길·녹지·물 점은 멀수록 빠르게 사라짐 — 먼 평면 점이 지평선 한 줄에 몰려 더해지면 하얀 선이 됨
     if (kind > 1.5 && kind < 5.5) b *= exp(-vDist / 500.0);
+    // 지도(높은 곳)에선 점이 한꺼번에 겹쳐 더해지므로 덜 밝게 — 지도 선이 읽히게
+    b *= mix(1.0, 0.28, smoothstep(80.0, 1500.0, cameraPosition.y));
     // 발밑은 덜 밝게 (화면 아래가 하얗게 뭉치지 않게)
     b *= mix(0.4, 1.0, smoothstep(2.0, 35.0, vDist));
     vec3 c = col * b * shape;

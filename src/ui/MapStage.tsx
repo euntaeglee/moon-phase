@@ -12,7 +12,7 @@ import { toLocal } from '../data/tileMath'
 import { useT } from '../i18n'
 import { fmtRelative, fmtTime } from '../i18n/format'
 import type { MapMode, MapSky } from '../scenes/Map/MapScene'
-import { HZ_LABELS, RING_LABELS } from '../scenes/Map/ground'
+import { HZ_LABELS, MOON_EMPHASIS, RING_LABELS } from '../scenes/Map/ground'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
@@ -201,7 +201,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               altitudeRef={altRef}
               ground={ground}
               fovRef={fovRef}
-              moonScale={emphasis ? 2.5 : 1}
+              moonScale={emphasis ? MOON_EMPHASIS : 1}
               lookId={lookId}
               onInteract={onInteract}
               onPick={onPick}

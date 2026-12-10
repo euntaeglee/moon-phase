@@ -93,6 +93,8 @@ const MOON_MAP_LG = 'assets/moon/lroc-4k.webp'
 const MOON_SLOPE = 'assets/moon/slope-4.webp'
 /** slope-4.webp 인코딩 배율 (build-moon-dem.py의 K) */
 export const SLOPE_K = 1.3285
+/** 하늘 화면 달 강조 배율 (기본) — 달이 화면의 주인공 (사용자 결정 2.5 → 4) */
+export const MOON_EMPHASIS = 4
 /** 화면에서 보이게 지형 경사 과장 */
 const SLOPE_EXAGGERATE = 2.2
 /** 지도 고지대(sRGB 177 ≈ 선형 0.447)를 --moon 토큰 밝기로 */
@@ -104,7 +106,7 @@ export interface MoonProps {
   sunDir: THREE.Vector3
   /** 실제 각지름(°) */
   diamDeg: number
-  /** 강조 배율 (2.5 또는 1) */
+  /** 강조 배율 (MOON_EMPHASIS 또는 1) */
   scaleRef: RefObject<number>
   illumination: number
   moonAlt: number

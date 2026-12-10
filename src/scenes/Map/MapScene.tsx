@@ -234,7 +234,7 @@ function flatMaterial(frag: string, shared: Shared, y: number, extra: Record<str
 export type LevelRects = Record<Level, THREE.Vector4>
 const OFF = new THREE.Vector4(1, 1, -1, -1)
 
-function TileLayers({ tiles, shared, rects, hidden = false }: { tiles: TileGeoms[]; shared: Shared; rects: LevelRects; hidden?: boolean }) {
+function TileLayers({ tiles, shared, rects, hidden = false, hideSolid = false }: { tiles: TileGeoms[]; shared: Shared; rects: LevelRects; hidden?: boolean; hideSolid?: boolean }) {
   const mats = useMemo(() => {
     // 층마다: 자기 사각형 밖으로 사라지고(uOwn), 더 상세한 층 안쪽에선 사라짐(uInner)
     const masks: Record<Level, [THREE.Vector4, THREE.Vector4]> = {
@@ -287,10 +287,10 @@ function TileLayers({ tiles, shared, rects, hidden = false }: { tiles: TileGeoms
         ),
       )}
       {tiles.map((t) =>
-        t.buildings ? <mesh key={`${t.key}-b`} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} userData={{ shadowMat: mats.buildingShadow, aoMat: mats.buildingAo }} /> : null,
+        t.buildings ? <mesh key={`${t.key}-b`} visible={!hideSolid} geometry={t.buildings} material={mats.building} renderOrder={30} raycast={() => null} userData={{ shadowMat: mats.buildingShadow, aoMat: mats.buildingAo }} /> : null,
       )}
       {tiles.map((t) =>
-        t.trees ? <mesh key={`${t.key}-t`} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} userData={{ shadowMat: mats.treeShadow, aoMat: mats.treeAo }} /> : null,
+        t.trees ? <mesh key={`${t.key}-t`} visible={!hideSolid} geometry={t.trees} material={mats.tree} renderOrder={31} frustumCulled={false} raycast={() => null} userData={{ shadowMat: mats.treeShadow, aoMat: mats.treeAo }} /> : null,
       )}
     </group>
   )
@@ -1557,6 +1557,8 @@ function World(props: MapSceneProps) {
     const [x, z] = toLocal(place.lon, place.lat, origin)
     return new THREE.Vector3(x, 0, z)
   }, [place.lat, place.lon, origin])
+  // 지도 단계(눈 위치 전): 핀 둘레로 점 구름
+  const pinXZ = useMemo<[number, number]>(() => [pin.x, pin.z], [pin])
   const tilesRef = useRef(tiles)
   tilesRef.current = tiles
   const eyeFor = useCallback(() => findEye(tilesRef.current, pin), [pin])
@@ -1738,8 +1740,8 @@ function World(props: MapSceneProps) {
           onPick(ll.lat, ll.lon)
         }}
       />
-      <TileLayers tiles={tiles} shared={shared} rects={rects} hidden={POINTS && (mode === 'ground' || mode === 'descent')} />
-      {POINTS && <PointCloud tiles={tiles} tilesKey={`${tiles.length}|${allLoaded}`} eye={eye} exactRef={exactEye} profile={profile} shared={shared} show={mode === 'ground' || mode === 'descent'} />}
+      <TileLayers tiles={tiles} shared={shared} rects={rects} hidden={POINTS && (mode === 'ground' || mode === 'descent')} hideSolid={POINTS} />
+      {POINTS && <PointCloud tiles={tiles} tilesKey={`${tiles.length}|${allLoaded}`} eye={eye ?? pinXZ} exactRef={exactEye} profile={profile} shared={shared} show={mode !== 'hidden'} />}
       <ShadowPass shared={shared} />
       <AoPass shared={shared} />
       <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} />
