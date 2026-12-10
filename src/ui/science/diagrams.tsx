@@ -9,7 +9,7 @@ import { zonedParts } from '../../astro/time'
 import type { ScienceDict } from '../../content/science/ko'
 import { fmtShortDate, fmtTime } from '../../i18n/format'
 import type { Lang, Place } from '../../store/app'
-import MoonGlyph, { litPath } from '../MoonGlyph'
+import { SvgSphere, TexEarth, TexMoon } from './TexSphere'
 
 export interface DiagramProps {
   now: Date
@@ -60,23 +60,8 @@ function Slider({ value, min, max, step, onChange, label, marks }: { value: numb
   )
 }
 
-/** 해 쪽(왼쪽)이 밝은 작은 구 — 위에서 내려다본 그림용 */
-function LitBall({ x, y, r, sunAngle = 180, cls }: { x: number; y: number; r: number; sunAngle?: number; cls: string }) {
-  // sunAngle: 해가 있는 방향(°, 수학 좌표: 0 = 오른쪽, 180 = 왼쪽) → 밝은 반원
-  const a = -sunAngle * DEG
-  const dx = Math.cos(a), dy = Math.sin(a)
-  // 밝은 반원: 해 방향에 수직인 지름으로 자른 반원
-  const p1 = [x - dy * r, y + dx * r], p2 = [x + dy * r, y - dx * r]
-  return (
-    <g className={cls}>
-      <circle cx={x} cy={y} r={r} className="sd-ball-dark" />
-      <path d={`M${p1[0]} ${p1[1]} A${r} ${r} 0 0 0 ${p2[0]} ${p2[1]} Z`} className="sd-ball-lit" />
-    </g>
-  )
-}
-
 /* ───────── 1. 위상 ───────── */
-export function PhasesDiagram({ now, sci, resetId }: DiagramProps) {
+export function PhasesDiagram({ now, place, sci, resetId }: DiagramProps) {
   const [e, setE] = useResettable(() => nowElong(now), resetId)
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef(false)
@@ -111,13 +96,13 @@ export function PhasesDiagram({ now, sci, resetId }: DiagramProps) {
           const a = (180 + q) * DEG
           return <circle key={q} cx={cx + Math.cos(a) * R} cy={cy - Math.sin(a) * R} r={2} className="sd-tick" />
         })}
-        <LitBall x={cx} y={cy} r={20} cls="sd-earth" />
+        <SvgSphere x={cx} y={cy} r={22} kind="earth" sun={[-1, 0, 0.1]} lon0={place.lon} />
         <line x1={cx} y1={cy} x2={mx} y2={my} className="sd-guide" />
-        <LitBall x={mx} y={my} r={11} cls="sd-moon" />
+        <SvgSphere x={mx} y={my} r={12} kind="moon" sun={[-1, 0, 0.1]} />
         <circle cx={mx} cy={my} r={18} className="sd-handle" />
       </svg>
       <div className="sd-side">
-        <MoonGlyph size={150} illumination={k} waxing={e < 180} earthshine={0.08} detailed />
+        <TexMoon size={170} e={e} shine={0.1} className="sd-hero-moon" />
         <p className="sd-read">
           <span>{e.toFixed(0)}°</span>
           <small>{(k * 100).toFixed(0)}%</small>
@@ -153,11 +138,11 @@ export function MonthsDiagram({ now, sci, resetId }: DiagramProps) {
         <line x1={ex} y1={ey} x2={ex + Math.cos(sunDir0) * 120} y2={ey + Math.sin(sunDir0) * 120} className="sd-star-line" />
         <line x1={ex} y1={ey} x2={sx} y2={sy} className="sd-guide" />
         <circle cx={ex} cy={ey} r={r} className="sd-orbit sd-orbit-sm" />
-        <circle cx={ex} cy={ey} r={9} className="sd-earth-solid" />
-        <circle cx={mx} cy={my} r={6} className="sd-moon-solid" />
+        <SvgSphere x={ex} y={ey} r={10} kind="earth" sun={[Math.cos(sunDir), -Math.sin(sunDir), 0.1]} />
+        <SvgSphere x={mx} y={my} r={6.5} kind="moon" sun={[Math.cos(Math.atan2(sy - my, sx - mx)), -Math.sin(Math.atan2(sy - my, sx - mx)), 0.1]} />
       </svg>
       <div className="sd-side">
-        <MoonGlyph size={110} illumination={illumOf(e)} waxing={e < 180} earthshine={0.08} />
+        <TexMoon size={130} e={e} />
         <p className="sd-read">
           <span>{c.day(d.toFixed(1))}</span>
         </p>
@@ -272,7 +257,7 @@ export function PhaseRiseDiagram({ now, sci, resetId }: DiagramProps) {
         })()}
       </svg>
       <div className="sd-side">
-        <MoonGlyph size={110} illumination={illumOf(e)} waxing={e < 180} earthshine={0.08} />
+        <TexMoon size={130} e={e} />
         <p className="sd-read">
           <span>
             {c.rise} {hh(rise)}
@@ -354,7 +339,7 @@ export function HemispheresDiagram({ now, sci, resetId }: DiagramProps) {
       <div className="sd sd-row">
         {items.map((it) => (
           <figure key={it.key} className={`sd-city${it.below ? ' is-below' : ''}`}>
-            <MoonGlyph size={120} illumination={it.k} limbAngle={it.limb} earthshine={0.1} />
+            <TexMoon size={130} k={it.k} limbAngle={it.limb} shine={0.1} />
             <figcaption>
               <b>{c.cities[it.key]}</b>
               <small>
@@ -381,15 +366,12 @@ export function EarthshineDiagram({ now, sci, resetId }: DiagramProps) {
     <div className="sd sd-two">
       <div className="sd-pair">
         <figure>
-          <MoonGlyph size={150} illumination={k} waxing={e < 180} earthshine={0.04 + 0.32 * earthK ** 2} />
+          <TexMoon size={160} e={e} shine={0.04 + 0.5 * earthK ** 2} />
           <figcaption>{c.weSee}</figcaption>
         </figure>
         <figure>
-          <svg viewBox="-1.1 -1.1 2.2 2.2" width={110} height={110} className="sd-earth-glyph" aria-hidden>
-            <circle r={1} className="sd-earth-dark" />
-            {/* 달에서 본 지구: 반대 위상 (밝은 쪽도 반대) */}
-            <path d={litPath(earthK)} className="sd-earth-lit" transform={e < 180 ? 'scale(-1,1)' : undefined} />
-          </svg>
+          {/* 달에서 본 지구: 반대 위상 (밝은 쪽도 반대) */}
+          <TexEarth size={130} sun={[-Math.sin(e * DEG), 0, Math.cos(e * DEG)]} />
           <figcaption>
             {c.moonSees} · {(earthK * 100).toFixed(0)}%
           </figcaption>
@@ -412,8 +394,8 @@ export function PerigeeDiagram({ now, lang, place, sci }: DiagramProps) {
   return (
     <div className="sd">
       <svg viewBox="0 0 420 260" className="sd-svg" role="img" aria-label={c.hint}>
-        <circle cx={110} cy={120} r={r(per.distanceKm)} className="sd-moon-face" />
-        <circle cx={310} cy={120} r={r(apo.distanceKm)} className="sd-moon-face" />
+        <SvgSphere x={110} y={120} r={r(per.distanceKm)} kind="moon" sun={[0.12, 0.08, 1]} className="sd-tex-moon" />
+        <SvgSphere x={310} y={120} r={r(apo.distanceKm)} kind="moon" sun={[0.12, 0.08, 1]} className="sd-tex-moon" />
         <circle cx={310} cy={120} r={r(per.distanceKm)} className="sd-ring-dashed" />
         <circle cx={110} cy={120} r={r(dist)} className="sd-ring-now" />
         <text x={110} y={232} className="sd-label" textAnchor="middle">
@@ -498,8 +480,10 @@ export function IllusionDiagram({ sci, resetId }: DiagramProps) {
       <button className={`sd-illusion${measure ? ' is-measure' : ''}`} onClick={() => setMeasure(!measure)} aria-pressed={measure}>
         <svg viewBox="0 0 420 240" className="sd-svg" aria-hidden>
           <rect x={0} y={0} width={420} height={240} className="sd-sky" />
-          <circle cx={300} cy={60} r={r} className="sd-moon-solid" />
-          <circle cx={120} cy={186} r={r} className="sd-moon-solid sd-moon-low" />
+          <circle cx={300} cy={60} r={r * 2.4} className="sd-moon-glow" />
+          <SvgSphere x={300} y={60} r={r} kind="moon" sun={[0.1, 0.1, 1]} />
+          <circle cx={120} cy={186} r={r * 2.4} className="sd-moon-glow sd-moon-glow-low" />
+          <SvgSphere x={120} y={186} r={r} kind="moon" sun={[0.1, 0.1, 1]} className="sd-moon-low" />
           <path d="M0 240 V205 h30 v-16 h22 v10 h18 v-28 h26 v22 h14 v-12 h30 v30 h20 v-8 h40 v-20 h24 v26 h30 v-14 h26 v18 h40 v-30 h22 v20 h30 v-6 h48 V240 Z" className="sd-skyline" />
           {measure && (
             <>

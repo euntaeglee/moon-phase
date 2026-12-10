@@ -223,3 +223,14 @@
 .sd-num { fill: var(--halo); font: 600 10px var(--font-mono); }
 .sd-list li span { display: flex; align-items: center; gap: 10px; }
 .sd-num-key { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--halo); color: var(--halo); font: 600 10px/1 var(--font-mono); font-style: normal; }
+
+/* 실제 지도를 입힌 구 (TexSphere) */
+.tex-sphere { display: inline-block; position: relative; flex: none; border-radius: 50%; }
+.tex-sphere img { display: block; width: 100%; height: 100%; }
+.tex-sphere i { position: absolute; inset: 0; border-radius: 50%; background: var(--ink-2); }
+.tex-moon { filter: drop-shadow(0 0 18px var(--halo-soft)); }
+.tex-earth { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--cool) 35%, transparent)); }
+.sd-hero-moon { filter: drop-shadow(0 0 28px var(--halo-soft)) drop-shadow(0 0 60px color-mix(in srgb, var(--halo) 12%, transparent)); }
+.sd-tex-moon { filter: drop-shadow(0 0 10px var(--halo-soft)); }
+.sd-moon-glow { fill: var(--halo); opacity: 0.08; filter: blur(6px); }
+.sd-moon-glow-low { fill: var(--dusk); opacity: 0.12; }
