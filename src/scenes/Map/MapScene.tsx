@@ -456,8 +456,8 @@ function AoPass({ shared }: { shared: Shared }) {
   return null
 }
 
-/** ?style=points — 하늘 화면을 포인트 클라우드로 (시안) */
-const POINTS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('style') === 'points'
+/** 하늘 화면 = 포인트 클라우드 (기본, 사용자 결정 2026-12-10). ?style=sil 이면 이전 겹 실루엣 */
+const POINTS = typeof location === 'undefined' || new URLSearchParams(location.search).get('style') !== 'sil'
 
 /** 포인트 클라우드 — 실제 건물·길·나무·능선을 점으로 (눈높이에서만 보임) */
 function PointCloud({ tiles, tilesKey, eye, profile, shared, visibleK }: { tiles: TileGeoms[]; tilesKey: string; eye: [number, number] | null; profile: HorizonProfile | null; shared: Shared; visibleK: RefObject<number> }) {
@@ -611,12 +611,16 @@ function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: S
   useEffect(() => () => domeMat.dispose(), [domeMat])
   const uniforms = domeMat.uniforms
   const cols = useMemo(() => skyColors(sky.sunAlt), [sky.sunAlt])
-  uniforms.uZenith.value.copy(cols[0])
-  uniforms.uHorizon.value.copy(cols[1])
+  // 포인트 클라우드: 점 세계는 늘 밤 톤(은빛 점) → 하늘은 시간대 색조는 두되 낮일수록 어둡게 눌러 점이 또렷하게
+  // 지평선 밝기(선형)를 밤 수준(≈0.05) 이하로 → 낮은 깊은 남색, 해질녘은 어두운 주홍, 밤은 그대로
+  const hLum = cols[1].r * 0.2126 + cols[1].g * 0.7152 + cols[1].b * 0.0722
+  const dim = POINTS ? Math.min(1, 0.05 / Math.max(hLum, 1e-4)) : 1
+  uniforms.uZenith.value.copy(cols[0]).multiplyScalar(dim)
+  uniforms.uHorizon.value.copy(cols[1]).multiplyScalar(dim)
   uniforms.uSunAlt.value = (sky.sunAlt * Math.PI) / 180
   // 구름이 덮으면 해 원반·번짐도 사라짐
   uniforms.uCover.value = wx.cover
-  shared.uFogColor.value.copy(cols[1])
+  shared.uFogColor.value.copy(cols[1]).multiplyScalar(dim)
   silColor(sky.sunAlt, shared.uSilNear.value)
 
   const cloudMat = useMemo(

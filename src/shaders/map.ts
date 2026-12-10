@@ -1177,7 +1177,7 @@ export const treeFrag = /* glsl */ `
   }
 `
 
-/* ───────── 포인트 클라우드 하늘 화면 (?style=points) ─────────
+/* ───────── 포인트 클라우드 하늘 화면 (기본, ?style=sil 이면 겹 실루엣) ─────────
  * 밤: 달빛을 받은 은빛 점(가까울수록 밝고 크게, 달 쪽 면이 더 밝음), 나무는 옅은 녹빛, 길은 한 톤 밝게, 먼 산은 푸른 먼지.
  * 낮: 하늘 위 먹점(겹 실루엣 색 → 멀수록 하늘빛). 점마다 아주 약하게 반짝임.
  */
@@ -1258,7 +1258,8 @@ export const pointCloudFrag = /* glsl */ `
     float sunF = max(dot(normalize(vN + 1e-4), uSunDir), 0.0) * step(0.5, length(vN));
     dayC *= 1.0 + 0.35 * sunF * (1.0 - k);
     // 지평선 하늘이 밝으면(낮·해질녘) 하늘 위 먹점, 어두우면(밤) 달빛 점
-    float dayDay = smoothstep(0.1, 0.32, dot(uFogColor, vec3(0.299, 0.587, 0.114)));
+    // 점 세계는 늘 밤 톤 (사용자 결정) — 하늘은 낮에 어둡게 눌러 대비 확보
+    float dayDay = 0.0;
     vec3 col = mix(night, dayC, dayDay);
     float a = disc * mix(clamp(0.35 + 0.65 * b * 3.0, 0.0, 1.0), mix(1.0, 0.6, k), dayDay);
     col = min(max(col, vec3(0.0)), vec3(8.0));
