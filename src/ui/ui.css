@@ -278,6 +278,8 @@ dl { margin: 0; }
     border-top: 1px solid var(--line);
     border-radius: 16px 16px 0 0;
     transition: transform 0.4s var(--ease);
+    z-index: 6; /* 펼친 시트가 화면 위 위치 카드·범례를 덮도록 */
+    background: var(--ink-1);
   }
   .panel-head .icon-btn { display: grid; }
   .panel-closed { transform: translateY(calc(100% - 60px - var(--safe-b))); }
@@ -424,16 +426,30 @@ dl { margin: 0; }
 .picker-privacy { margin: 0; font-size: 11px; line-height: 1.5; color: var(--moon-dim); opacity: 0.8; }
 .picker-attr { font-size: 10px; opacity: 0.75; }
 
-/* 범례 */
-.globe-legend {
-  position: absolute; right: 24px; bottom: calc(28px + var(--safe-b));
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
-  font: 11px/1 var(--font-body); color: var(--moon-dim);
-  pointer-events: none;
+/* 범례 — 평소엔 버튼만, 누르면 위로 펼침 */
+.legend {
+  position: absolute; right: 24px; bottom: calc(28px + var(--safe-b)); z-index: 3;
+  display: flex; flex-direction: column; gap: 10px; align-items: flex-end;
   animation: rise 0.6s 0.6s var(--ease) both;
 }
-.globe-legend li { display: flex; align-items: center; gap: 8px; flex-direction: row-reverse; }
+.legend-list {
+  list-style: none; margin: 0; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 9px; align-items: flex-end;
+  font: 11.5px/1 var(--font-body); color: var(--moon-dim);
+  border: 1px solid var(--line); border-radius: 12px; background: var(--ink-1-glass);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  animation: rise 0.25s var(--ease) both;
+}
+.legend-list li { display: flex; align-items: center; gap: 8px; flex-direction: row-reverse; }
+.legend-btn {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--ink-1-glass);
+  font: 500 11px/1 var(--font-body); color: var(--moon-dim);
+  transition: color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.legend-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+.legend-btn:hover, .legend.is-open .legend-btn { color: var(--moon); border-color: var(--line-strong); }
+.legend-btn:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
 .globe-legend i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; flex: none; }
 .lg-pin { background: radial-gradient(circle, var(--halo) 0 3px, transparent 3.5px), radial-gradient(circle, transparent 5px, var(--halo) 5.5px 6.5px, transparent 7px); }
 .lg-sublunar { border: 1px dashed var(--halo); }
@@ -548,15 +564,7 @@ dl { margin: 0; }
 .map-card-actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .map-card .btn-primary:hover svg { transform: translateY(2px); }
 
-.map-legend {
-  position: absolute; right: 24px; bottom: calc(46px + var(--safe-b)); z-index: 2;
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
-  font: 11px/1 var(--font-body); color: var(--moon-dim);
-  pointer-events: none;
-  animation: rise 0.6s 1.1s var(--ease) both;
-}
-.map-legend li { display: flex; align-items: center; gap: 8px; flex-direction: row-reverse; }
+.map-legend { bottom: calc(46px + var(--safe-b)); }
 .map-legend i { width: 18px; height: 2px; display: inline-block; flex: none; }
 .lg-moon-beam { background: var(--halo); box-shadow: 0 0 6px var(--halo); }
 .lg-moon-beam.is-below { background: repeating-linear-gradient(90deg, var(--halo) 0 4px, transparent 4px 7px); box-shadow: none; }
@@ -821,7 +829,6 @@ dl { margin: 0; }
 .globe-stage-diving .scrub-globe { pointer-events: none; animation: fade-out 0.35s var(--ease) forwards; }
 @media (max-width: 1180px) and (min-width: 861px) {
   .scrub-globe { left: 28px; right: 24px; }
-  .globe-stage .globe-legend { display: none; }
 }
 @media (max-width: 860px) {
   .scrub-globe { left: 8px; right: 8px; top: 8px; bottom: auto; }
@@ -875,7 +882,8 @@ dl { margin: 0; }
 .solar-near { transform: translate(-50%, 40px); margin-left: 0 !important; }
 
 /* 지구본 범례는 스크러버 위로 (스크러버가 넓게 쓰도록) */
-@media (min-width: 861px) { .globe-stage .globe-legend { bottom: calc(160px + var(--safe-b)); } }
+/* 지구본 범례 버튼은 오른쪽 위 구석, 아래로 펼침 */
+.globe-stage .globe-legend { top: 20px; bottom: auto; flex-direction: column-reverse; }
 .globe-stage-solar .scrub-globe { left: 28px; transition: left 0.5s var(--ease); }
 
 /* 위치 카드 → '오늘의 달' 패널 맨 위 (데스크톱) */
@@ -954,3 +962,75 @@ dl { margin: 0; }
   .lunar-card { left: 8px; right: 8px; width: auto; bottom: calc(120px + var(--safe-b)); padding: 10px 12px; gap: 8px; }
   .lunar-sub { display: none; }
 }
+
+/* ───────── 패널 첫머리: 지금 내 하늘의 달 (패널의 주인공) ───────── */
+.sky-now { padding: 22px 0 20px; border-bottom: 1px solid var(--line); animation: rise 0.6s 0.2s var(--ease) both; }
+.sky-now-where { margin: 0 0 16px; font: 500 12px/1.3 var(--font-body); letter-spacing: 0.02em; color: var(--moon-dim); }
+.sky-now-moon { display: flex; align-items: center; gap: 18px; }
+.sky-now-glyph { flex: none; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; filter: drop-shadow(0 0 22px var(--halo-soft)); transition: filter 0.3s var(--ease); }
+.sky-now-glyph:hover { filter: drop-shadow(0 0 32px var(--halo-soft)); }
+.sky-now-glyph:focus-visible { outline: 1px solid var(--halo); outline-offset: 4px; }
+.sky-now-glyph svg { display: block; }
+.sky-now-text { min-width: 0; display: grid; gap: 10px; }
+.sky-now-phase { margin: 0; font-weight: 300; color: var(--moon); line-height: 1; }
+.sky-now-phase-ko { font: 300 38px/1 var(--font-display-ko); letter-spacing: -0.01em; }
+.sky-now-phase-en { font: 400 40px/0.95 var(--font-display); }
+.sky-now-stats { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font: 12px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--moon-dim); }
+.sky-now-illum { font: 400 22px/1 var(--font-display); color: var(--halo); }
+.sky-now-illum .unit { color: inherit; opacity: 0.7; }
+/* 한 문장 답 — 이 사이트의 핵심: 지금 고개를 어디로 들면 되나 */
+.sky-now-answer {
+  margin: 18px 0 0; display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--halo) 28%, transparent);
+  background: color-mix(in srgb, var(--halo) 6%, transparent);
+}
+.sky-now-answer i { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 10px var(--halo); animation: pulse 2.4s ease-in-out infinite; }
+.sky-now-answer span { display: grid; gap: 4px; }
+.sky-now-answer strong { font: 500 14.5px/1.35 var(--font-body); color: var(--moon); }
+.sky-now-answer small { font: 12px/1.35 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--halo); }
+.sky-now-answer.is-below { border-color: var(--line-strong); background: color-mix(in srgb, var(--cool) 6%, transparent); }
+.sky-now-answer.is-below i { background: none; border: 1px dashed var(--cool); box-shadow: none; animation: none; }
+.sky-now-answer.is-below small { color: var(--cool); }
+@media (prefers-reduced-motion: reduce) { .sky-now-answer i { animation: none; } }
+
+/* 단계별 행동 자리 */
+.panel-place { padding: 16px 0 18px; }
+.picker-compact { display: grid; gap: 10px; }
+.picker-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 2px; cursor: pointer;
+  border: 0; background: none; color: var(--moon-dim); font: 500 12.5px/1 var(--font-body); text-align: left;
+}
+.picker-toggle .picker-icon { position: static; }
+.picker-toggle .coords { margin-left: auto; font: 11px/1 var(--font-mono); opacity: 0.75; }
+.picker-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.picker-toggle:hover { color: var(--moon); }
+.picker-toggle:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; border-radius: 6px; }
+.picker-tools { display: grid; gap: 10px; padding-top: 4px; animation: rise 0.3s var(--ease) both; }
+
+/* 오늘 하늘: 해는 한 줄로 낮춤 */
+.sun-line { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font: 11.5px/1.3 var(--font-body); color: var(--moon-dim); }
+.sun-line b { font: 400 12.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--dusk); }
+.sun-line-label { font: 500 10px/1 var(--font-mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--dusk); opacity: 0.8; }
+
+/* 다가오는 달 */
+.phases li.is-super { border-color: var(--halo); box-shadow: 0 0 14px var(--halo-soft); }
+.upcoming-list { margin-top: 10px; }
+.row-sub { display: block; margin-top: 3px; font: 11.5px/1.2 var(--font-body); color: var(--halo); }
+
+/* 궤도와 칭동 — 접힘 */
+.panel-more { padding: 4px 0; border-bottom: 1px solid var(--line); animation: rise 0.6s calc(0.3s + var(--i) * 0.16s) var(--ease) both; }
+.panel-more summary {
+  list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 0; cursor: pointer;
+  font: 500 10px/1 var(--font-mono); letter-spacing: 0.24em; text-transform: uppercase; color: var(--moon-dim);
+}
+.panel-more summary::-webkit-details-marker { display: none; }
+.panel-more summary::after { content: ''; width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform 0.25s var(--ease); }
+.panel-more[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
+.panel-more-peek { margin-left: auto; letter-spacing: 0; text-transform: none; font: 12px/1 var(--font-mono); color: var(--moon-dim); opacity: 0.8; }
+.panel-more summary:hover { color: var(--moon); }
+.panel-more summary:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+.panel-more-body { padding: 2px 0 14px; animation: rise 0.3s var(--ease) both; }
+.panel-more-why { margin-top: 10px; }
+:lang(ko) .panel-more summary { letter-spacing: 0.06em; }
+.panel-more-why { border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer; padding: 4px 8px; font: 500 10px/1 var(--font-body); color: var(--moon-dim); }
+.panel-more-why:hover { color: var(--halo); border-color: var(--halo); }

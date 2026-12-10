@@ -16,7 +16,8 @@ export function choosePlace(lat: number, lon: number, name: string | null = null
 
 type LocateState = 'idle' | 'locating' | 'denied' | 'failed'
 
-export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
+/** compact = 패널 안(데스크톱): 위치 이름은 패널 첫머리에 있으니 행동 버튼 + 접힌 '위치 바꾸기'만 */
+export default function LocationPicker({ onEnter, compact = false }: { onEnter: () => void; compact?: boolean }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -27,6 +28,7 @@ export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState(0)
   const [locate, setLocate] = useState<LocateState>('idle')
+  const [tools, setTools] = useState(false)
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -76,14 +78,16 @@ export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
   const name = placeDisplayName(place, t.location.default)
   const open = results !== null || busy
 
-  return (
-    <div className="picker">
-      <p className="eyebrow">{t.globe.place}</p>
-      <div className="picker-place">
-        <span className={name ? 'picker-name' : 'picker-name picker-name-dim'}>{name ?? t.location.unnamed}</span>
-        <span className="coords">{fmtLatLon(place.lat, place.lon)}</span>
-      </div>
-
+  const enterBtn = (
+    <button className="btn-primary" onClick={onEnter}>
+      <span>{t.globe.enter}</span>
+      <svg viewBox="0 0 16 16" aria-hidden>
+        <path d="M3 8h10M9 4l4 4-4 4" />
+      </svg>
+    </button>
+  )
+  const findJsx = (
+    <>
       <div className="picker-search" role="combobox" aria-expanded={open} aria-owns={listId} aria-haspopup="listbox">
         <svg viewBox="0 0 16 16" aria-hidden className="picker-icon">
           <circle cx="7" cy="7" r="4.5" />
@@ -138,13 +142,10 @@ export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
           {locate === 'denied' ? t.globe.locateDenied : t.globe.locateFailed}
         </p>
       )}
-
-      <button className="btn-primary" onClick={onEnter}>
-        <span>{t.globe.enter}</span>
-        <svg viewBox="0 0 16 16" aria-hidden>
-          <path d="M3 8h10M9 4l4 4-4 4" />
-        </svg>
-      </button>
+    </>
+  )
+  const keepJsx = (
+    <>
       <label className="picker-remember">
         <input type="checkbox" role="switch" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
         <i aria-hidden />
@@ -158,6 +159,44 @@ export default function LocationPicker({ onEnter }: { onEnter: () => void }) {
         <br />
         <span className="picker-attr">{t.globe.attribution}</span>
       </p>
+    </>
+  )
+
+  if (compact)
+    return (
+      <div className="picker picker-compact">
+        {enterBtn}
+        <button className="picker-toggle" aria-expanded={tools} onClick={() => setTools((v) => !v)}>
+          <svg viewBox="0 0 16 16" aria-hidden className="picker-icon">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5 14 14" />
+          </svg>
+          <span>{t.globe.changePlace}</span>
+          <span className="coords">{fmtLatLon(place.lat, place.lon)}</span>
+          <svg viewBox="0 0 16 16" aria-hidden className="picker-chev">
+            <path d={tools ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'} />
+          </svg>
+        </button>
+        {tools && (
+          <div className="picker-tools">
+            {findJsx}
+            {keepJsx}
+          </div>
+        )}
+      </div>
+    )
+
+  return (
+    <div className="picker">
+      <p className="eyebrow">{t.globe.place}</p>
+      <div className="picker-place">
+        <span className={name ? 'picker-name' : 'picker-name picker-name-dim'}>{name ?? t.location.unnamed}</span>
+        <span className="coords">{fmtLatLon(place.lat, place.lon)}</span>
+      </div>
+
+      {findJsx}
+      {enterBtn}
+      {keepJsx}
     </div>
   )
 }

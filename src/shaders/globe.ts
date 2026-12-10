@@ -523,31 +523,25 @@ const CLOUDS = /* glsl */ `
 `
 
 /**
- * 실제 구름 지도(Blue Marble Clouds) — 지오메트리 uv로 샘플(이음매 없음), 위도별 바람으로 흘림.
- * 정지 사진이라 흐름 지도 방식(두 위상 교차)으로 끝없이 흘러도 늘어나지 않게, 짧은 주기라 겹침이 거의 안 보임.
- * 지도 해상도(약 20km/px)보다 가까이 보면 절차적 잔결로 가장자리를 쪼갬. 지도가 없으면 절차적 cloudField.
+ * 실제 구름 지도(Blue Marble Clouds) — 지오메트리 uv로 샘플(이음매 없음).
+ * 정지 사진을 옮기면(흐름 지도 교차) 같은 구름이 두 겹으로 겹쳐 보여서, 자리는 지도 그대로 두고
+ * 가장자리만 시간 따라 천천히 피었다 짐(큰 규모 문턱 변화 + 잔결). 지도가 없으면 절차적 cloudField.
  */
 const REAL_CLOUDS = /* glsl */ `
   uniform sampler2D uCloudMap;
   uniform float uHasCloudMap;
   /** 지오메트리 uv → 등장방형 지도 uv (구 지오메트리 u=0 은 경도 −90°) */
   vec2 mapUv(vec2 g) { return vec2(g.x + 0.25, g.y); }
-  float cloudTex(vec2 uv, float lat, float t) {
-    float wind = zonalWind(abs(lat)) / 6.2831853; // 바퀴/일
-    const float T = 0.6;
-    float a = fract(t / T), b = fract(t / T + 0.5);
-    float ca = texture2D(uCloudMap, uv - vec2(wind * a * T, 0.0)).r;
-    float cb = texture2D(uCloudMap, uv - vec2(wind * b * T, 0.0)).r;
-    return mix(ca, cb, abs(a - 0.5) * 2.0);
-  }
   float realCloud(vec3 n, vec2 uv, float t) {
-    float raw = cloudTex(uv, asin(clamp(n.y, -1.0, 1.0)), t);
-    // 옅은 안개(지도 하위 40%)는 거의 투명하게 — 대륙·바다가 뿌옇게 덮이지 않게
-    float c = pow(smoothstep(0.12, 0.72, raw), 1.35);
+    float raw = texture2D(uCloudMap, uv).r;
+    // 옅은 안개(지도 하위 40%)는 거의 투명하게 — 대륙·바다가 뿌옇게 덮이지 않게.
+    // 문턱을 큰 규모 노이즈로 천천히 흔들어 구름 덩어리가 조금씩 자라고 엷어짐 (자리는 그대로)
+    float th = (fbm3(n * 4.0 + vec3(t * 0.12, 0.0, -t * 0.09)) - 0.5) * 0.14;
+    float c = pow(smoothstep(0.12 + th, 0.72 + th, raw), 1.35);
     // 잔결: 반투명한 가장자리만 쪼개고(c(1−c)), 시간 따라 천천히 피었다 짐
     float e = fbm3(n * 46.0 + vec3(0.0, 0.0, t * 0.35)) - 0.5;
     e += (vnoise(n * 160.0 + t * 0.6) - 0.5) * 0.5;
-    return clamp(c + e * c * (1.0 - c) * 2.2, 0.0, 1.0);
+    return clamp(c + e * c * (1.0 - c) * 1.4, 0.0, 1.0);
   }
   /** n2 가 n 근처일 때 지도 uv 차이 (경도 랩 처리) */
   vec2 uvDelta(vec3 n, vec3 n2) {

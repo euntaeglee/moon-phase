@@ -18,6 +18,7 @@ import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
 import TimeScrubber from './TimeScrubber'
 import { InPanel, usePanelSlot } from './panelSlot'
+import Legend from './Legend'
 import { PRESETS, type WeatherHour, fetchWeather, weatherAt } from '../data/weather'
 import { gyro, gyroSupported, onGyro, startGyro, stopGyro } from '../scenes/common/gyro'
 
@@ -292,12 +293,17 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
 
 <InPanel slot={slot}>
           <div className="map-card">
-            <p className="eyebrow">{t.globe.place}</p>
-            <p className="map-card-place">{name}</p>
-            <p className={`map-card-status${look.below ? ' is-below' : ''}`}>
-              <i aria-hidden />
-              {status}
-            </p>
+            {/* 패널 안에선 위치·달 상태가 패널 첫머리에 있으니 행동 버튼만 */}
+            {!slot && (
+              <>
+                <p className="eyebrow">{t.globe.place}</p>
+                <p className="map-card-place">{name}</p>
+                <p className={`map-card-status${look.below ? ' is-below' : ''}`}>
+                  <i aria-hidden />
+                  {status}
+                </p>
+              </>
+            )}
             <div className="map-card-actions">
               <button className="btn-ghost" onClick={onExit}>
                 <svg viewBox="0 0 16 16" aria-hidden>
@@ -315,7 +321,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
           </div>
 </InPanel>
 
-          <ul className="map-legend" aria-label="Legend">
+          <Legend className="map-legend">
             <li>
               <i className={`lg-moon-beam${look.below ? ' is-below' : ''}`} />
               {look.below ? t.map.legendMoonBelow : t.map.legendMoon}
@@ -324,7 +330,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               <i className="lg-sun-beam" />
               {t.map.legendSun}
             </li>
-          </ul>
+          </Legend>
 
           <p className="map-attr">{t.map.attribution}</p>
           {loading && (

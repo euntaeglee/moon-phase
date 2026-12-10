@@ -40,9 +40,9 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
   const quarters = useMemo(() => quartersBetween(new Date(start), new Date(end)), [start, end])
 
   /* ── 재생 ── */
-  // 자동 재생(지구본 첫 화면): 6시간=1초 — 지구는 고정, 달이 궤도를 따라 도는 게 보이게. 사용자가 건드리지 않고 떠나면 실시간으로 되돌림
+  // 자동 재생(지구본 첫 화면): 1시간=1초 — 낮밤 경계가 천천히 지나가고 달이 궤도를 따라 움직이는 게 보이게. 사용자가 건드리지 않고 떠나면 실시간으로 되돌림
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const [speedIdx, setSpeedIdx] = useState(autoplay ? 3 : 2)
+  const [speedIdx, setSpeedIdx] = useState(2)
   const [playing, setPlaying] = useState(autoplay && !reduced)
   const touched = useRef(false)
   // 태양계: 행성 공전이 보이게 30일/초로 재생, 나오면 1일/초로
@@ -51,7 +51,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     if (fast) {
       setSpeedIdx(SPEEDS.length - 1)
       if (!reduced) setPlaying(true)
-    } else setSpeedIdx((i) => (i === SPEEDS.length - 1 ? (autoplay ? 3 : 2) : i))
+    } else setSpeedIdx((i) => (i === SPEEDS.length - 1 ? 2 : i))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fast, reduced])
   useEffect(() => {

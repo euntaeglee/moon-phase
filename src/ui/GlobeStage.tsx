@@ -14,6 +14,7 @@ import { angularDistance, getGlobeSky } from '../astro/globe'
 import TimeScrubber from './TimeScrubber'
 import LocationPicker, { choosePlace } from './LocationPicker'
 import { InPanel, usePanelSlot } from './panelSlot'
+import Legend from './Legend'
 import { PLACES } from '../data/places'
 
 export const loadGlobeScene = () => import('../scenes/Globe/GlobeScene')
@@ -255,18 +256,18 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
 
       {(!slot || (active && !solar && !diving)) && (
         <InPanel slot={slot}>
-          <LocationPicker onEnter={enter} />
+          <LocationPicker onEnter={enter} compact={!!slot} />
         </InPanel>
       )}
       {/* 지구본에서도 시간 이동 — 낮밤 경계·달 직하점이 함께 움직임 */}
       {active && <TimeScrubber className="scrub-globe" autoplay fast={!!solar} />}
 
-      <ul className="globe-legend" aria-label="Legend">
+      <Legend className="globe-legend">
         <li><i className="lg-pin" />{t.globe.legendPin}</li>
         <li><i className="lg-sublunar" />{t.globe.legendSublunar}</li>
         <li><i className="lg-subsolar" />{t.globe.legendSubsolar}</li>
         <li><i className="lg-orbit" />{t.globe.legendOrbit}</li>
-      </ul>
+      </Legend>
     </section>
   )
 }
