@@ -22,7 +22,7 @@ const MapStage = lazy(() => import('./ui/MapStage'))
 const Science = lazy(() => import('./ui/science/Science'))
 const MoonStage = lazy(() => import('./ui/MoonStage'))
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
-const LANDED_HOLD_MS = 900
+const LANDED_HOLD_MS = 150
 
 /** URL에 위치가 있으면 인트로 뒤 바로 하늘(ground)로, 없으면 지구본으로 */
 function useUrlState(): 'globe' | 'ground' {

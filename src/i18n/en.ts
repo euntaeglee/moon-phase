@@ -151,7 +151,6 @@ const en: Dict = {
     moonTag: 'Moon',
     sunTag: 'Sun',
     altitude: 'Altitude',
-    skip: 'Skip',
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
@@ -230,7 +229,7 @@ const en: Dict = {
     shareTitle: 'The Moon in my sky',
     range: '±15 days',
   },
-  intro: { skip: 'Skip', loading: 'Computing your sky' },
+  intro: { loading: 'Computing your sky' },
   credits: 'Computed with astronomy-engine · Lunar calendar: KASI',
 }
 

@@ -155,7 +155,6 @@ const ko = {
     moonTag: '달',
     sunTag: '해',
     altitude: '고도',
-    skip: '건너뛰기',
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
@@ -234,7 +233,7 @@ const ko = {
     shareTitle: '지금 내 하늘의 달',
     range: '±15일',
   },
-  intro: { skip: '건너뛰기', loading: '하늘을 계산하는 중' },
+  intro: { loading: '하늘을 계산하는 중' },
   credits: '계산 astronomy-engine · 음력 한국천문연구원(KASI)',
 }
 

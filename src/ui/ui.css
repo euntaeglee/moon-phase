@@ -461,18 +461,15 @@ dl { margin: 0; }
   position: fixed; inset: 0; z-index: 20;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
   background: var(--ink-0);
-  cursor: pointer;
-  transition: opacity 0.9s var(--ease), visibility 0.9s;
+  transition: opacity 0.45s var(--ease), visibility 0.45s;
 }
 .intro-out { opacity: 0; visibility: hidden; }
-.intro-moon { width: min(200px, 42vw); height: auto; filter: drop-shadow(0 0 36px var(--halo-soft)); animation: moon-in 1.4s var(--ease) both; }
-.intro-out .intro-moon { transform: scale(1.04); transition: transform 0.9s var(--ease); }
+.intro-moon { width: min(200px, 42vw); height: auto; filter: drop-shadow(0 0 36px var(--halo-soft)); animation: moon-in 0.8s var(--ease) both; }
+.intro-out .intro-moon { transform: scale(1.04); transition: transform 0.45s var(--ease); }
 .intro-tagline { margin: 14px 0 0; font: 300 28px/1.2 var(--font-display-ko); animation: rise 0.8s 0.3s var(--ease) both; }
 .intro-tagline-en { font: italic 400 30px/1.2 var(--font-display); }
 .intro-illum { margin: 0; display: flex; align-items: baseline; gap: 3px; font: 400 15px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--halo); animation: rise 0.8s 0.45s var(--ease) both; }
 .intro-illum .unit { color: var(--halo); opacity: 0.7; }
-.intro-skip { position: absolute; bottom: calc(28px + var(--safe-b)); margin: 0; font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.24em; text-transform: uppercase; color: var(--moon-dim); opacity: 0.6; }
-:lang(ko) .intro-skip { letter-spacing: 0.1em; font-family: var(--font-body); }
 
 @keyframes fade-in { from { opacity: 0; } }
 
@@ -591,7 +588,6 @@ dl { margin: 0; }
 .descent-alt { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .descent-alt .eyebrow { margin: 0; }
 .descent-alt-num { font: 400 15px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--halo); min-width: 9ch; }
-.descent-skip { pointer-events: auto; padding: 8px 14px; font-size: 12px; }
 
 @media (max-width: 860px) {
   .map-stage { margin-bottom: calc(60px + var(--safe-b)); }

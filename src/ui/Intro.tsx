@@ -1,6 +1,6 @@
 /**
  * 인트로 (DESIGN §6) — 검은 화면에서 달이 오늘 위상까지 차오르고, 로딩 % 대신 조명률이 올라간다.
- * 다음 단계(지구본)가 준비되고 애니메이션이 끝나면 사라진다. 클릭/키로 건너뛰기.
+ * 다음 단계(지구본)가 준비되고 짧은 애니메이션이 끝나면 바로 사라진다 (건너뛰기 버튼 없음).
  */
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
@@ -9,7 +9,7 @@ import { useApp } from '../store/app'
 import { useMoonNow } from './hooks'
 import MoonGlyph from './MoonGlyph'
 
-const DURATION = 2400
+const DURATION = 1100
 
 export default function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const t = useT()
@@ -46,8 +46,8 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
     const id = window.setInterval(() => {
       if (animDone.current && ready) setLeaving(true)
     }, 100)
-    // 아주 느린 기기에서도 8초 이상 붙잡지 않음
-    const cap = window.setTimeout(() => setLeaving(true), 8000)
+    // 아주 느린 기기에서도 5초 이상 붙잡지 않음
+    const cap = window.setTimeout(() => setLeaving(true), 5000)
     return () => {
       window.clearInterval(id)
       window.clearTimeout(cap)
@@ -56,19 +56,13 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
 
   useEffect(() => {
     if (!leaving) return
-    const id = window.setTimeout(onDone, reduced ? 0 : 900)
+    const id = window.setTimeout(onDone, reduced ? 0 : 450)
     return () => window.clearTimeout(id)
   }, [leaving, onDone, reduced])
 
-  useEffect(() => {
-    const skip = () => setLeaving(true)
-    window.addEventListener('keydown', skip)
-    return () => window.removeEventListener('keydown', skip)
-  }, [])
-
   const illum = target * k
   return (
-    <div className={leaving ? 'intro intro-out' : 'intro'} onClick={() => setLeaving(true)} role="status" aria-live="polite">
+    <div className={leaving ? 'intro intro-out' : 'intro'} role="status" aria-live="polite">
       <MoonGlyph
         detailed
         size={200}
@@ -83,7 +77,6 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
         <span>{fmtFixed(illum * 100, 1, lang)}</span>
         <span className="unit">%</span>
       </p>
-      <p className="intro-skip">{t.intro.skip}</p>
     </div>
   )
 }

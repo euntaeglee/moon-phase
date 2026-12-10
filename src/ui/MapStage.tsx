@@ -132,7 +132,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
     el.classList.toggle('is-on', near)
     el.style.setProperty('--push', v.toFixed(3))
   }, [])
-  const [skipId, setSkipId] = useState(0)
+  const skipId = 0 // 건너뛰기 버튼 없음 (하강은 짧게 바로 진행)
 
   const pinRef = useRef<HTMLDivElement>(null)
   const moonRef = useRef<HTMLDivElement>(null)
@@ -401,9 +401,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
             <span className="eyebrow">{t.map.altitude}</span>
             <span ref={altRef} className="descent-alt-num" />
           </p>
-          <button className="btn-ghost descent-skip" onClick={() => setSkipId((n) => n + 1)}>
-            {t.map.skip}
-          </button>
         </div>
       )}
     </section>
