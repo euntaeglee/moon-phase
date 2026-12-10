@@ -14,8 +14,22 @@ import { type Origin, type TileId, tileFracToLonLat, toLocal } from './tileMath'
 /** high = z14 전부(건물 포함) · mid = z13 골목 빼고 · low = z12 큰길만 */
 export type Detail = 'high' | 'mid' | 'low'
 
+/** 지평선 이름표 후보 — 산 봉우리(해발 ele) · 이름난 명소 */
+export interface TileLabel {
+  x: number
+  z: number
+  name: string
+  nameEn: string | null
+  kind: 'peak' | 'landmark'
+  /** 해발고도(m) — 봉우리만 (명소는 null → 지형에서) */
+  ele: number | null
+  rank: number
+}
+
 export interface TileMesh {
   key: string
+  /** 지평선 이름표 후보 (봉우리·명소) */
+  labels: TileLabel[]
   /** [x,z] 삼각형 */
   water: Float32Array
   green: Float32Array
@@ -300,6 +314,31 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     }
   })
 
+  // 지평선 이름표: 봉우리(이름·해발 있는 것) · 상세 타일의 이름난 명소(타워 등)
+  const labels: TileLabel[] = []
+  const pointOf = (f: VectorTileFeature): [number, number] | null => {
+    const g = featureRings(f, tile, origin)[0]
+    return g && g[0] ? [g[0][0], g[0][1]] : null
+  }
+  each('mountain_peak', (f) => {
+    const p = f.properties
+    if (p.class !== 'peak' && p.class !== 'volcano') return
+    const name = String(p['name:ko'] ?? p.name ?? '')
+    const ele = Number(p.ele)
+    if (!name || !Number.isFinite(ele)) return
+    const pt = pointOf(f)
+    if (pt && inTile(pt[0], pt[1])) labels.push({ x: pt[0], z: pt[1], name, nameEn: p['name:en'] ? String(p['name:en']) : null, kind: 'peak', ele, rank: Number(p.rank ?? 9) })
+  })
+  if (detail === 'high')
+    each('poi', (f) => {
+      const p = f.properties
+      if (p.class !== 'attraction' || p.subclass !== 'attraction' || Number(p.rank ?? 99) > 8) return
+      const name = String(p['name:ko'] ?? p.name ?? '')
+      if (!/타워|tower|Tower|빌딩|전망|궁|성곽|탑/.test(name + ' ' + String(p['name:en'] ?? ''))) return
+      const pt = pointOf(f)
+      if (pt && inTile(pt[0], pt[1])) labels.push({ x: pt[0], z: pt[1], name, nameEn: p['name:en'] ? String(p['name:en']) : null, kind: 'landmark', ele: null, rank: Number(p.rank ?? 9) })
+    })
+
   if (detail === 'high') {
     each('building', (f) => {
       if (f.type !== 3 || f.properties.hide_3d) return
@@ -316,6 +355,7 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
 
   return {
     key: `${tile.z}/${tile.x}/${tile.y}`,
+    labels,
     water: new Float32Array(water),
     green: new Float32Array(green),
     greenKind: new Float32Array(greenKind),

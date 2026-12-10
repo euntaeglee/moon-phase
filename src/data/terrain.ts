@@ -10,7 +10,8 @@ import { type Origin, type TileId, fromLocal, lonLatToTileFrac, tileKey, tilesAr
 export const TERRAIN_URL = (t: TileId) => `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/${t.z}/${t.x}/${t.y}.png`
 
 /** 거리대 경계(m) — 가까운 → 먼 순. 각 층 = 그 거리대 안의 최대 앙각 */
-export const BANDS = [150, 2500, 8000, 20000, 45000] as const
+// 첫 겹은 600 m부터 — 지형 자료(SRTM 등)는 건물이 섞인 지표면 모델이라 가까운 건물이 '언덕'으로 잡혀 앞을 가림. 가까운 건물은 실제 3D로 그림
+export const BANDS = [600, 2500, 8000, 20000, 45000] as const
 export const AZ_STEPS = 720
 const R_EFF = 6371000 / (1 - 0.13)
 
@@ -106,11 +107,18 @@ export function makeSampler(origin: Origin, tiles: HeightTile[]): HeightSampler 
   }
 }
 
-/** 눈 위치(로컬 m) 기준 지평선 프로파일. 네트워크 실패 시 null */
-export async function loadHorizon(origin: Origin, eyeX: number, eyeZ: number, signal?: AbortSignal): Promise<HorizonProfile | null> {
+/** 눈 위치(로컬 m) 기준 지평선 프로파일 + 고도 샘플러(이름표 높이용). 네트워크 실패 시 null */
+export async function loadTerrain(origin: Origin, eyeX: number, eyeZ: number, signal?: AbortSignal): Promise<{ profile: HorizonProfile; sample: HeightSampler } | null> {
   const eye = fromLocal(eyeX, eyeZ, origin)
   const ids = [...tilesAround(eye, 12, 6500), ...tilesAround(eye, 10, BANDS[BANDS.length - 1])]
   const tiles = (await Promise.all(ids.map((t) => fetchHeights(t, signal)))).filter((t): t is HeightTile => t !== null)
   if (!tiles.length || signal?.aborted) return null
-  return horizonProfile(makeSampler(origin, tiles), eyeX, eyeZ)
+  const sample = makeSampler(origin, tiles)
+  const profile = horizonProfile(sample, eyeX, eyeZ)
+  return profile ? { profile, sample } : null
+}
+
+/** 눈 위치(로컬 m) 기준 지평선 프로파일. 네트워크 실패 시 null */
+export async function loadHorizon(origin: Origin, eyeX: number, eyeZ: number, signal?: AbortSignal): Promise<HorizonProfile | null> {
+  return (await loadTerrain(origin, eyeX, eyeZ, signal))?.profile ?? null
 }

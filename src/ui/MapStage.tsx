@@ -12,7 +12,7 @@ import { toLocal } from '../data/tileMath'
 import { useT } from '../i18n'
 import { fmtRelative, fmtTime } from '../i18n/format'
 import type { MapMode, MapSky } from '../scenes/Map/MapScene'
-import { RING_LABELS } from '../scenes/Map/ground'
+import { HZ_LABELS, RING_LABELS } from '../scenes/Map/ground'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
@@ -143,11 +143,12 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const labels = useMemo(() => ({ pin: pinRef, moon: moonRef, sun: sunRef, compass: compassRefs, look: lookRef }), [compassRefs])
   // GROUND HUD
   const ringRefs = useMemo(() => RING_LABELS.map(() => createRef<HTMLDivElement>()), [])
+  const hzRefs = useMemo(() => Array.from({ length: HZ_LABELS }, () => createRef<HTMLDivElement>()), [])
   const markerRef = useRef<HTMLDivElement>(null)
   const arrowRef = useRef<HTMLButtonElement>(null)
   const arrowDegRef = useRef<HTMLSpanElement>(null)
   const fovRef = useRef<HTMLSpanElement>(null)
-  const ground = useMemo(() => ({ ring: ringRefs, marker: markerRef, arrow: arrowRef, arrowDeg: arrowDegRef }), [ringRefs])
+  const ground = useMemo(() => ({ ring: ringRefs, hz: hzRefs, marker: markerRef, arrow: arrowRef, arrowDeg: arrowDegRef }), [ringRefs, hzRefs])
   const [emphasis, setEmphasis] = useState(true)
   const [lookId, setLookId] = useState(0)
   const [interacted, setInteracted] = useState(false)
@@ -246,6 +247,10 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
           <div key={az} ref={ringRefs[i]} className={`map-label ring-label ${ringKind(az)}`} style={{ opacity: 0 }}>
             <span>{ringText(az)}</span>
           </div>
+        ))}
+        {/* 지평선 이름표 — 실제로 보이는 산·명소 (글자는 씬이 채움) */}
+        {hzRefs.map((r, i) => (
+          <div key={`hz${i}`} ref={r} className="map-label hz-label" style={{ opacity: 0 }} />
         ))}
         <div ref={markerRef} className={`moon-marker${look.below ? ' is-below' : ''}`} style={{ opacity: 0 }}>
           <i aria-hidden />

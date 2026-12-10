@@ -17,6 +17,28 @@ const FOG = /* glsl */ `
   }
 `
 
+/**
+ * 눈높이 '겹 실루엣' 톤 (일러스트 하늘 화면) — 질감 대신 거리에 따라 단색 겹: 가까울수록 짙은 잉크, 멀수록 지평선 하늘색에 녹음.
+ * 6단 계단 + 부드러운 경계 → 판화·일러스트 같은 원근. 밤엔 잉크, 낮엔 하늘빛 슬레이트, 해질녘엔 노을빛이 먼 겹부터 물듦.
+ */
+const SIL = /* glsl */ `
+  float silK(float dist) {
+    float k = clamp(log2(max(dist, 1.0) / 18.0) / 7.8, 0.0, 1.0); // 18m … 4km
+    float q = floor(k * 6.0);
+    float f = fract(k * 6.0);
+    return (q + smoothstep(0.3, 0.7, f)) / 6.0;
+  }
+  uniform vec3 uSilNear;
+  vec3 silTone(float dist, vec3 ink0, vec3 ink1, float day) {
+    float k = silK(dist);
+    // 가까운 겹 = 태양 고도별 색(낮 슬레이트·박명 자두빛·밤 잉크, SIL_KEYS) → 멀수록 지평선 하늘색
+    vec3 nearC = uSilNear;
+    // 가장 먼 겹도 하늘과 구분되게 가까운 색을 조금 남김 (먼 산·스카이라인이 하늘에 녹아 사라지지 않게)
+    vec3 farC = mix(uFogColor * mix(1.0, 0.94, day), nearC, 0.3);
+    return mix(nearC, farC, pow(k, 1.6));
+  }
+`
+
 /** 평면 레이어 공통 버텍스 (position = [x, z] → y 고정) */
 export const flatVert = /* glsl */ `
   attribute float aRank;
@@ -205,6 +227,7 @@ const EYE = /* glsl */ `
 `
 
 export const groundFrag = /* glsl */ `
+  uniform vec3 uInk0;
   uniform vec3 uInk1;
   uniform vec3 uCool;
   uniform vec3 uPaving;
@@ -213,6 +236,7 @@ export const groundFrag = /* glsl */ `
   varying vec3 vWorld;
   varying float vRank;
   ${FOG}
+  ${SIL}
   ${EYE}
   float grid(vec2 p, float step) {
     vec2 g = abs(fract(p / step - 0.5) - 0.5) * step;
@@ -241,7 +265,10 @@ export const groundFrag = /* glsl */ `
       float bk = detailFade(p, 3.3);
       vec3 pav = uPaving * (0.78 + 0.2 * blot + 0.12 * (fine - 0.5));
       pav *= mix(1.0, (0.9 + 0.16 * brick) * (1.0 - 0.32 * joint), bk);
-      col = mix(col, pav * groundLight(uDay, uMoonLight) * shadeTint(vWorld) * groundAO(vWorld), e);
+      // 눈높이: 질감 대신 겹 실루엣 땅 (가까이는 짙고 멀리 지평선 쪽으로 밝아짐) + 은은한 그늘
+      float gd = length(vWorld.xz - cameraPosition.xz);
+      vec3 sil = silTone(gd, uInk0, uInk1, uDay) * 0.78 * mix(vec3(1.0), shadeTint(vWorld), 0.5) * mix(1.0, groundAO(vWorld), 0.6);
+      col = mix(col, sil, e);
     }
     gl_FragColor = vec4(fog(col, vWorld), 1.0);
     #include <colorspace_fragment>
@@ -286,6 +313,8 @@ export const waterFrag = /* glsl */ `
 `
 
 export const greenFrag = /* glsl */ `
+  uniform vec3 uInk0;
+  uniform vec3 uInk1;
   uniform vec3 uCool;
   uniform vec3 uGrass;
   uniform vec3 uForest;
@@ -295,6 +324,7 @@ export const greenFrag = /* glsl */ `
   varying vec3 vWorld;
   varying float vRank; // 0 풀·공원 · 1 숲 · 2 밭 · 3 습지
   ${FOG}
+  ${SIL}
   ${MASK}
   ${EYE}
   void main() {
@@ -333,7 +363,10 @@ export const greenFrag = /* glsl */ `
         kindCol = mix(kindCol, uField * 1.05, dry * 0.55);
       }
       vec3 mat = kindCol * (0.82 + 0.25 * big) * tex;
-      col = mix(col, mat * groundLight(uDay, uMoonLight) * shadeTint(vWorld) * groundAO(vWorld), e);
+      // 눈높이: 땅과 같은 겹 실루엣 (풀밭은 아주 살짝 녹빛)
+      float gd = length(vWorld.xz - cameraPosition.xz);
+      vec3 sil = silTone(gd, uInk0, uInk1, uDay) * 0.76 * mix(vec3(1.0), uGrass * 2.2, 0.08 * uDay) * mix(vec3(1.0), shadeTint(vWorld), 0.5) * mix(1.0, groundAO(vWorld), 0.6);
+      col = mix(col, sil, e);
       a = mix(a, 1.0, e);
     }
     gl_FragColor = vec4(fog(col, vWorld), a * lm);
@@ -342,6 +375,8 @@ export const greenFrag = /* glsl */ `
 `
 
 export const roadFrag = /* glsl */ `
+  uniform vec3 uInk0;
+  uniform vec3 uInk1;
   uniform vec3 uCool;
   uniform vec3 uDusk;
   uniform vec3 uMoon;
@@ -353,6 +388,7 @@ export const roadFrag = /* glsl */ `
   varying float vRank;
   varying vec2 vUV; // 가로 −1~1, 길이 방향(m)
   ${FOG}
+  ${SIL}
   ${MASK}
   ${EYE}
   void main() {
@@ -396,7 +432,11 @@ export const roadFrag = /* glsl */ `
       paint *= 0.72 + 0.28 * vn(rp * 2.3); // 닳은 도색
       vec3 road = mix(asph, lane * 0.85, paint);
       road = mix(road, uMoon * 0.62, curb);
-      road *= L * shadeTint(vWorld) * groundAO(vWorld);
+      // 눈높이: 길은 땅보다 한 톤 밝은 겹 (하늘빛이 비친 포장) + 차선은 아주 옅게
+      float gd = length(vWorld.xz - cameraPosition.xz);
+      vec3 sil = silTone(gd, uInk0, uInk1, uDay) * 0.86 * mix(vec3(1.0), shadeTint(vWorld), 0.5) * mix(1.0, groundAO(vWorld), 0.6);
+      sil = mix(sil, sil * 1.5 + uFogColor * 0.05, paint * 0.35 * (1.0 - silK(gd)));
+      road = sil;
       col = mix(col, road, e);
       a = mix(a, 1.0, e);
     } else if (vRank < 0.0 && e > 0.001) {
@@ -478,6 +518,7 @@ export const buildingVert = /* glsl */ `
 `
 
 export const buildingFrag = /* glsl */ `
+  uniform vec3 uInk0;
   uniform vec3 uInk1;
   uniform vec3 uInk2;
   uniform vec3 uHalo;
@@ -501,7 +542,9 @@ export const buildingFrag = /* glsl */ `
   uniform vec3 uFacade3;
   uniform vec3 uFacade4;
   ${FOG}
+  ${SIL}
   ${SHADOW}
+  float eyeK() { return 1.0 - smoothstep(25.0, 700.0, cameraPosition.y); }
   // sin 없는 해시 (보간된 varying의 미세 오차가 증폭되지 않게 정수 격자로만 호출)
   float hash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -658,6 +701,26 @@ export const buildingFrag = /* glsl */ `
       // 스카이라인: 옥상 모서리에 달빛 헤어라인
       float edge = smoothstep(0.985, 1.0, vTop) * smoothstep(8.0, 30.0, vH);
       col += uHalo * edge * (0.08 + 0.25 * uMoonLight) * night;
+    }
+    // 눈높이: 겹 실루엣 — 건물 하나가 한 톤(건물 중심까지 거리로), 질감 없이 빛만:
+    // 해 쪽 면은 따뜻하게 한 톤 밝게, 달 쪽 면·옥상 모서리는 은빛 테, 밤엔 창 불빛이 점점이
+    float ek = eyeK();
+    if (ek > 0.001) {
+      float bd = length(vCenter - cameraPosition.xz);
+      vec3 sil = silTone(bd, uInk0, uInk1, uDay);
+      float k = silK(bd);
+      float sunF = roof ? 0.0 : max(dot(n, uSunDir), 0.0) * sunShadow(vWorld, n);
+      float moonF = max(dot(n, uMoonDir), 0.0);
+      sil *= 1.0 + sunF * 0.28 * uDay * (1.0 - 0.6 * k);
+      sil = mix(sil, sil + uDusk * 0.06, sunF * smoothstep(0.35, 0.05, uSunDir.y) * uDay);
+      sil += uHalo * moonF * uMoonLight * 0.035 * night * (1.0 - k);
+      float rim = smoothstep(0.975, 1.0, vTop) * smoothstep(6.0, 20.0, vH) * (1.0 - k);
+      sil += mix(uHalo * (0.03 + 0.1 * uMoonLight), uFogColor * 0.12, uDay) * rim;
+      // 낮엔 커다란 유리 건물만 하늘빛이 살짝 비침
+      if (!roof && distance(alb, uFacade3) < 0.08) sil = mix(sil, uFogColor * 0.85, 0.18 * uDay * (1.0 - k));
+      // 창 불빛: 바로 옆 건물은 창이 화면만큼 커지니 생략, 멀수록 점점이
+      if (!roof) sil += windows(n, night) * smoothstep(0.6, 1.0, uGrow) * 0.9 * (1.0 - 0.5 * k) * smoothstep(35.0, 90.0, length(vWorld - cameraPosition));
+      col = mix(col, sil, ek);
     }
     gl_FragColor = vec4(fog(col, vWorld), 1.0);
     #include <colorspace_fragment>
@@ -975,6 +1038,7 @@ export const treeVert = /* glsl */ `
   varying float vY;
   varying vec4 vLeaf;
   varying float vFar;
+  varying float vTreeD;
   void main() {
     vec2 c = aTree.xy;
     float s = aTree.z;
@@ -995,6 +1059,7 @@ export const treeVert = /* glsl */ `
     float sight = max(1.7 + along * uSightTan, 0.0);
     float fit = clamp(sight / (9.0 * s), 0.0, 1.0);
     float camD = length(vec3(c.x, 0.0, c.y) - uEyePos);
+    vTreeD = length(c - cameraPosition.xz);
     float k = s * g * own * mix(1.0, fit, cone * uClear) * (1.0 - smoothstep(2200.0, 2600.0, camD));
     float a = seed * 6.2832;
     mat2 r = mat2(cos(a), -sin(a), sin(a), cos(a));
@@ -1051,9 +1116,14 @@ export const treeFrag = /* glsl */ `
   varying float vY;
   varying vec4 vLeaf;
   varying float vFar;
+  varying float vTreeD;
+  uniform vec3 uInk0;
+  uniform vec3 uDusk;
   ${FOG}
+  ${SIL}
   ${SHADOW}
   ${LEAF}
+  float eyeK() { return 1.0 - smoothstep(25.0, 700.0, cameraPosition.y); }
   void main() {
     vec3 n = normalize(vNormal);
     bool crown = vPart > 0.5;
@@ -1086,6 +1156,20 @@ export const treeFrag = /* glsl */ `
       vec3 day = alb * (0.35 + 0.25 * sky + 0.6 * max(dot(n, uSunDir), 0.0) * sh) * mix(0.6, 1.0, smoothstep(0.0, 1.2, vY));
       vec3 night = uInk1 * 0.9 * (0.8 + 0.3 * sky);
       col = mix(night, day, uDay * uDay * 0.95);
+    }
+    // 눈높이: 나무도 겹 실루엣 — 건물보다 반 톤 짙게(앞 겹), 잎 모양 실루엣이 주인공. 해를 등지면 잎 가장자리가 비침
+    float ek = eyeK();
+    if (ek > 0.001) {
+      vec3 sil = silTone(vTreeD, uInk0, uInk1, uDay) * 0.82;
+      if (crown) {
+        sil *= 0.94 + 0.12 * vLeaf.z;
+        // 역광: 수관 가장자리(시선과 비스듬한 잎)만 가늘게 빛남
+        float edgeL = pow(1.0 - abs(dot(n, v)), 3.0) * vLeaf.w;
+        float back = pow(max(dot(-v, uSunDir), 0.0), 4.0) * edgeL;
+        sil += mix(uGrass * 0.5, uDusk, smoothstep(0.35, 0.05, uSunDir.y)) * back * 0.16 * uDay * (1.0 - silK(vTreeD));
+        sil += uHalo * max(dot(n, uMoonDir), 0.0) * uMoonLight * 0.03 * vLeaf.w * (1.0 - uDay);
+      }
+      col = mix(col, sil, ek);
     }
     gl_FragColor = vec4(fog(col, vWorld), 1.0);
     #include <colorspace_fragment>

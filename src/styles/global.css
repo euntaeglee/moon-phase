@@ -40,6 +40,11 @@
   --earth-atmo: #6fa3e0;
   --city-light: #ffc27a;
   --sun-disc: #fff7e6;
+  /* 하늘 화면 겹 실루엣 — 가장 가까운 겹 (tokens.ts SIL_KEYS) */
+  --sil-day: #34495b;
+  --sil-civil: #2b2038;
+  --sil-nautical: #121428;
+  --sil-night: #05070e;
 
   --font-display: 'Instrument Serif', 'Noto Serif KR Subset', serif;
   --font-display-ko: 'Noto Serif KR Subset', 'Instrument Serif', serif;

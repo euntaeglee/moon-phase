@@ -619,6 +619,17 @@ dl { margin: 0; }
 .ring-label span { transform: translate(-50%, 0); font: 500 10px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--moon-dim); text-shadow: 0 0 6px var(--ink-0); }
 .ring-label.is-cardinal span { font-size: 12px; color: var(--moon); letter-spacing: 0.12em; }
 .ring-label.is-inter span { font-size: 10px; color: var(--moon-dim); opacity: 0.7; }
+.map-stage:not(.map-stage-ground) .hz-label { visibility: hidden; }
+/* 지평선 이름표: 꼭대기 위로 가는 선 + 이름(세리프) + 해발 */
+.hz-label { pointer-events: none; }
+.hz-label i { position: absolute; left: 0; bottom: 0; width: 1px; height: 18px; transform: translate(-0.5px, -2px); background: linear-gradient(to top, color-mix(in srgb, var(--moon) 70%, transparent), transparent); }
+.hz-label .hz-name, .hz-label .hz-ele { position: absolute; left: 0; white-space: nowrap; transform: translate(-50%, 0); text-shadow: 0 0 8px var(--ink-0), 0 0 2px var(--ink-0); }
+.hz-label .hz-name { bottom: 24px; font: 400 13px/1 var(--font-display); letter-spacing: 0.04em; color: var(--moon); }
+:lang(ko) .hz-label .hz-name { font: 500 12px/1 var(--font-body); letter-spacing: 0.02em; }
+.hz-label .hz-ele { bottom: 10px; display: none; }
+.hz-label[data-kind='peak'] .hz-name { bottom: 34px; }
+.hz-label[data-kind='peak'] .hz-ele { display: block; bottom: 21px; font: 400 9.5px/1 var(--font-mono); color: var(--moon-dim); letter-spacing: 0.04em; }
+.hz-label[data-kind='landmark'] .hz-name { color: var(--halo); }
 .ring-label.is-num span { display: none; } /* 숫자 방위는 숨김 — 장면을 덜 가리게 */
 
 /* 달 마커 (화면 안) — 가는 십자 + 위치 라벨 */

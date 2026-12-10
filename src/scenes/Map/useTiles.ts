@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import * as THREE from 'three'
-import type { TileMesh } from '../../data/tileBuild'
+import type { TileLabel, TileMesh } from '../../data/tileBuild'
 import { type Origin, type TileId, tileFracToLonLat, tilesAround, toLocal } from '../../data/tileMath'
 import { loadTile } from '../../data/tiles'
 
@@ -36,6 +36,8 @@ export interface TileGeoms {
   roads: THREE.BufferGeometry | null
   buildings: THREE.BufferGeometry | null
   trees: THREE.InstancedBufferGeometry | null
+  /** 지평선 이름표 후보 */
+  labels: TileLabel[]
 }
 
 /**
@@ -174,6 +176,7 @@ function toGeoms(m: TileMesh, detail: Level): TileGeoms {
     roads: flat(m.roads, m.roadRank, m.roadUV),
     buildings,
     trees: detail === 'high' && m.trees ? treeGeom(m.trees) : null,
+    labels: m.labels ?? [],
   }
 }
 

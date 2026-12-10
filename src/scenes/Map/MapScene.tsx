@@ -39,12 +39,15 @@ import { TOKENS } from '../../styles/tokens'
 import { useAdaptiveDpr } from '../common/perf'
 import { gyro, stopGyro } from '../common/gyro'
 import type { Mat3 } from '../../astro/sky'
-import { type HorizonProfile, loadHorizon } from '../../data/terrain'
+import { type HeightSampler, type HorizonProfile, loadTerrain } from '../../data/terrain'
+import { type HorizonCand, type HorizonLabel, pickHorizonLabels } from '../../data/horizonLabels'
+import { LANDMARKS } from '../../data/landmarks'
+import { useApp } from '../../store/app'
 import type { Inset } from '../common/indicator'
 import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
 import { CLEAR, type Weather } from '../../data/weather'
-import { BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
-import { dayFactor, skyColors } from './sky'
+import { HZ_LABELS, BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
+import { silColor, dayFactor, skyColors } from './sky'
 import { handoff } from '../../store/handoff'
 import { FEATHER, NEAR_R, type Level, type TileGeoms, levelRect, useTiles } from './useTiles'
 
@@ -73,6 +76,8 @@ export type MapMode = 'map' | 'descent' | 'ground' | 'hidden'
 export interface GroundLabels extends IndicatorEls {
   /** RING_LABELS 순서의 방위 라벨 */
   ring: RefObject<HTMLElement | null>[]
+  /** 지평선 이름표(산·명소) 자리 — HZ_LABELS개 */
+  hz: RefObject<HTMLElement | null>[]
 }
 
 export interface MapSceneProps {
@@ -113,6 +118,7 @@ export interface MapSceneProps {
 }
 
 const C = (hex: string) => new THREE.Color(hex)
+const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 const EYE = 1.7
 const TOP_H = 2300
 const EXIT_DIST = 15000
@@ -158,6 +164,8 @@ function useShared() {
   return useMemo(
     () => ({
       uFogColor: { value: new THREE.Color() },
+      /** 겹 실루엣 가장 가까운 겹 색 (태양 고도별, SIL_KEYS) */
+      uSilNear: { value: new THREE.Color() },
       uFogDensity: { value: FOG_MAP },
       uDay: { value: 0 },
       uMoonDir: { value: new THREE.Vector3() },
@@ -562,6 +570,7 @@ function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: S
   // 구름이 덮으면 해 원반·번짐도 사라짐
   uniforms.uCover.value = wx.cover
   shared.uFogColor.value.copy(cols[1])
+  silColor(sky.sunAlt, shared.uSilNear.value)
 
   const cloudMat = useMemo(
     () =>
@@ -733,20 +742,55 @@ function Pin({ pin, scaleRef, reducedMotion }: { pin: THREE.Vector3; scaleRef: R
  * 하강 끝 눈 위치: 핀에서 가장 가까운 길 위 (핀이 건물 안이어도 하늘이 보이게).
  * 상세 타일의 도로 삼각형 중심 중 골목 이상(rank ≥ 0.3)만. 없으면 핀 그대로.
  */
+/**
+ * 눈 위치 — 핀 근처(반경 EYE_SEARCH) 길 위에서 하늘이 가장 트인 곳.
+ * 점수 = 주변 건물이 가리는 정도(높이/거리, 가까울수록 크게) + 핀에서 먼 정도 − 큰길 가산. 건물 벽에 붙은 골목보다 넓은 길·광장을 고름
+ */
 function findEye(tiles: TileGeoms[], pin: THREE.Vector3): THREE.Vector3 {
-  let best = EYE_SEARCH * EYE_SEARCH
+  // 건물마다 [중심 x, z, 높이, 반경 근사]
+  const bmap = new Map<string, [number, number, number, number]>()
+  for (const t of tiles) {
+    if (t.detail !== 'high' || !t.buildings) continue
+    const c = t.buildings.attributes.aCenter?.array as Float32Array | undefined
+    const h = t.buildings.attributes.aHeight?.array as Float32Array | undefined
+    const p = t.buildings.attributes.position.array as Float32Array
+    if (!c || !h) continue
+    for (let v = 0; v < c.length / 2; v += 3) {
+      const cx = c[v * 2], cz = c[v * 2 + 1]
+      if (Math.abs(cx - pin.x) > EYE_SEARCH + 200 || Math.abs(cz - pin.z) > EYE_SEARCH + 200) continue
+      const key = `${cx.toFixed(1)},${cz.toFixed(1)}`
+      const r = Math.hypot(p[v * 3] - cx, p[v * 3 + 2] - cz)
+      const b = bmap.get(key)
+      if (!b) bmap.set(key, [cx, cz, h[v * 2 + 1], r])
+      else {
+        b[2] = Math.max(b[2], h[v * 2 + 1])
+        b[3] = Math.max(b[3], r)
+      }
+    }
+  }
+  const bs = [...bmap.values()]
+  let best = Infinity
   let bx = pin.x, bz = pin.z
   for (const t of tiles) {
     if (t.detail !== 'high' || !t.roads) continue
     const p = t.roads.attributes.position.array as Float32Array
     const r = t.roads.attributes.aRank.array as Float32Array
-    for (let i = 0; i < r.length; i += 3) {
+    for (let i = 0; i < r.length; i += 3 * 3) {
       if (r[i] < 0.3) continue
       const x = (p[i * 2] + p[i * 2 + 2] + p[i * 2 + 4]) / 3
       const z = (p[i * 2 + 1] + p[i * 2 + 3] + p[i * 2 + 5]) / 3
-      const d = (x - pin.x) ** 2 + (z - pin.z) ** 2
-      if (d < best) {
-        best = d
+      const dPin = Math.hypot(x - pin.x, z - pin.z)
+      if (dPin > EYE_SEARCH) continue
+      // 막힘: 가까운 건물의 앙각(높이/벽까지 거리) — 벽에 붙을수록·높을수록 큼
+      let block = 0
+      for (const [cx, cz, h, rad] of bs) {
+        const d = Math.max(Math.hypot(x - cx, z - cz) - rad * 0.7, 4)
+        if (d > 160) continue
+        block += Math.atan2(h, d) * (d < 25 ? 2 : 1)
+      }
+      const score = block + dPin / 90 - r[i] * 0.6
+      if (score < best) {
+        best = score
         bx = x
         bz = z
       }
@@ -1006,7 +1050,7 @@ function Rig(props: RigProps) {
       shared.uPin.value.set(e.x, e.z)
       onEye(e.x, e.z)
       shared.uGrow.value = 1
-      shared.uClear.value = 1
+      shared.uClear.value = 0 // 시야 비우기 끔 — 건물은 실제 높이 그대로 (달은 스카이라인 위에 그려 위치를 보여 줌)
       ;[L.yaw, L.pitch] = dirYawPitch(new THREE.Vector3(...sky.lookDir))
       // ?view=방위,고도(°) — 특정 방향으로 시작 (화면 확인·공유용)
       const view = new URLSearchParams(location.search).get('view')?.split(',').map(Number)
@@ -1272,7 +1316,7 @@ function Rig(props: RigProps) {
       cam.fov = THREE.MathUtils.lerp(d.fov0, d.fov1, THREE.MathUtils.smoothstep(e, 0.3, 1))
       cam.updateProjectionMatrix()
       shared.uGrow.value = THREE.MathUtils.clamp((d.t - 0.08) / 0.62, 0, 1)
-      shared.uClear.value = THREE.MathUtils.smoothstep(e, 0.45, 0.85)
+      shared.uClear.value = 0
       if (d.t >= 1 && !landed.current) {
         landed.current = true
         onLanded()
@@ -1471,12 +1515,52 @@ function World(props: MapSceneProps) {
     setEye((p) => (p && p[0] === q(x) && p[1] === q(z) ? p : [q(x), q(z)]))
   }, [])
   const [profile, setProfile] = useState<HorizonProfile | null>(null)
+  const [sampler, setSampler] = useState<HeightSampler | null>(null)
   useEffect(() => {
     if (!eye) return
     const ac = new AbortController()
-    loadHorizon(origin, eye[0], eye[1], ac.signal).then((p) => !ac.signal.aborted && setProfile(p))
+    loadTerrain(origin, eye[0], eye[1], ac.signal).then((t) => {
+      if (ac.signal.aborted) return
+      setProfile(t?.profile ?? null)
+      setSampler(() => t?.sample ?? null)
+    })
     return () => ac.abort()
   }, [eye, origin])
+  // 지평선 이름표: 타일의 봉우리·가까운 명소 + 멀리 보이는 이름난 구조물 → 지금 자리에서 실제로 보이는 것만
+  const lang = useApp((st) => st.lang)
+  const hzLabels = useMemo<HorizonLabel[]>(() => {
+    if (!eye) return []
+    const cands: HorizonCand[] = []
+    const groundAt = (x: number, z: number) => (sampler ? sampler(x, z) : null)
+    for (const t of tiles)
+      for (const l of t.labels) {
+        const g = l.kind === 'landmark' ? groundAt(l.x, l.z) : null
+        const top = l.kind === 'peak' ? l.ele : g !== null ? g + 40 : null
+        if (top !== null && top !== undefined) cands.push({ x: l.x, z: l.z, name: l.name, nameEn: l.nameEn, kind: l.kind, top, rank: l.rank })
+      }
+    for (const m of LANDMARKS) {
+      const [x, z] = toLocal(m.lon, m.lat, origin)
+      if (Math.hypot(x - eye[0], z - eye[1]) > 60000) continue
+      const g = groundAt(x, z)
+      // 타일에도 같은 이름이 있으면 이쪽(높이를 아는 쪽)으로
+      for (let i = cands.length - 1; i >= 0; i--) if (cands[i].kind === 'landmark' && Math.hypot(cands[i].x - x, cands[i].z - z) < 400) cands.splice(i, 1)
+      cands.push({ x, z, name: m.ko, nameEn: m.en, kind: 'landmark', top: (g ?? 0) + m.h, rank: 0 })
+    }
+    const eyeH = (profile?.ground ?? 0) + EYE
+    return pickHorizonLabels(cands, { x: eye[0], z: eye[1], h: eyeH }, profile, { max: HZ_LABELS })
+  }, [tiles, eye, profile, sampler, origin])
+  // 이름표 글자 (언어·목록이 바뀔 때만 DOM에 씀)
+  useEffect(() => {
+    ground.hz.forEach((r, i) => {
+      const el = r.current
+      if (!el) return
+      const l = hzLabels[i]
+      el.dataset.kind = l?.kind ?? ''
+      el.innerHTML = l
+        ? `<span class="hz-name">${escapeHtml(lang === 'en' ? (l.nameEn ?? l.name) : l.name)}</span>${l.kind === 'peak' ? `<span class="hz-ele">${Math.round(l.top)} m</span>` : ''}<i></i>`
+        : ''
+    })
+  }, [hzLabels, lang, ground])
   const ridgeColors = useMemo<RidgeColors>(() => ({ near: new THREE.Color(), far: new THREE.Color(), line: C(TOKENS.cool) }), [])
 
   // 시야 비우기 방향은 하강을 시작할 때의 시선으로 고정 — 타임 스크러버로 달이 움직여도 건물이 들썩이지 않게
@@ -1499,9 +1583,11 @@ function World(props: MapSceneProps) {
     // 가까운 능선은 잉크, 먼 능선은 지평선 하늘색으로 (대기 원근)
     const fogC = skyColors(sky.sunAlt)[1]
     const day = shared.uDay.value
-    // 낮엔 가까운 산이 숲빛 (산·하늘·도시가 구분되게)
-    ridgeColors.near.copy(shared.uInk0.value).lerp(shared.uInk2.value, 0.35 + 0.4 * day).lerp(shared.uForest.value, 0.75 * day).lerp(fogC, 0.1 + 0.14 * day)
-    ridgeColors.far.copy(fogC).lerp(shared.uInk1.value, 0.28 - 0.18 * day)
+    // 산 능선도 겹 실루엣 팔레트로: 가까운 능선은 실루엣 색에 가깝게, 먼 능선은 지평선 하늘빛 (그래도 하늘과 구분되게)
+    void day
+    const silN = silColor(sky.sunAlt)
+    ridgeColors.near.copy(silN).lerp(fogC, 0.32)
+    ridgeColors.far.copy(fogC).lerp(silN, 0.3)
   }
   const moonDir = useMemo(() => new THREE.Vector3(...sky.moonDir), [sky.moonDir])
   const sunDirV = useMemo(() => new THREE.Vector3(...sky.sunDir), [sky.sunDir])
@@ -1518,6 +1604,8 @@ function World(props: MapSceneProps) {
   const moonAz = useMemo(() => ((Math.atan2(sky.lookDir[0], -sky.lookDir[2]) * 180) / Math.PI + 360) % 360, [sky.lookDir])
   const sunAz = useMemo(() => ((Math.atan2(sky.sunDir[0], -sky.sunDir[2]) * 180) / Math.PI + 360) % 360, [sky.sunDir])
 
+  const hzRef = useRef<HorizonLabel[]>([])
+  hzRef.current = hzLabels
   const labelItems = useMemo<ScreenLabel[]>(() => {
     const k = () => scaleRef.current
     const fadeLow = () => THREE.MathUtils.smoothstep(k(), 25, 120)
@@ -1537,6 +1625,17 @@ function World(props: MapSceneProps) {
       },
     }))
     const lookD = new THREE.Vector3(...sky.lookDir).normalize()
+    const hz = ground.hz.map((el, i) => ({
+      el,
+      update: (out: THREE.Vector3, cam: THREE.Camera) => {
+        const l = hzRef.current[i]
+        if (!l) return 0
+        const a = (l.az * Math.PI) / 180
+        const c = Math.cos(l.alt)
+        out.set(cam.position.x + Math.sin(a) * c * 3000, cam.position.y + Math.sin(l.alt) * 3000, cam.position.z - Math.cos(a) * c * 3000)
+        return groundK.current
+      },
+    }))
     const ring = ground.ring.map((el, i) => ({
       el,
       update: (out: THREE.Vector3, cam: THREE.Camera) => (ringLabelPos(RING_LABELS[i], cam.position, out), groundK.current),
@@ -1545,6 +1644,7 @@ function World(props: MapSceneProps) {
       // 하강 끝: 달(또는 월출 방위 지평선)을 가리키는 표식 (GROUND에선 화살표/마커가 대신)
       { el: labels.look, update: (out, cam) => (out.copy(cam.position).addScaledVector(lookD, 3000), THREE.MathUtils.smoothstep(shared.uClear.value, 0.6, 1) * (1 - groundK.current)) },
       ...ring,
+      ...hz,
       { el: labels.pin, update: (out) => (out.copy(pin), fadeLow()) },
       { el: labels.moon, update: (out) => (along(moonAz, 1.55, out), fadeLow()) },
       { el: labels.sun, update: (out) => (along(sunAz, 1.4, out), fadeLow() * 0.85) },

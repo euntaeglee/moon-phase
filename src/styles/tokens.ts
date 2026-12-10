@@ -49,3 +49,11 @@ export const SKY_KEYS = {
 } as const
 
 export type TokenName = keyof typeof TOKENS
+
+/** 하늘 화면 '겹 실루엣'의 가장 가까운 겹 색 — 태양 고도별 (먼 겹은 지평선 하늘색으로 녹음). global.css --sil-* 와 동일 */
+export const SIL_KEYS = {
+  day: '#34495b',
+  civil: '#2b2038',
+  nautical: '#121428',
+  night: '#05070e',
+} as const

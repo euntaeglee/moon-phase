@@ -326,6 +326,9 @@ export function Ridges({ profile, colors, moonAz, moonLight, opacityRef, day = 0
 
 /* ───────── 방위 눈금 링 ───────── */
 const RING_R = 1000
+/** 지평선 이름표(산·명소) 최대 개수 */
+export const HZ_LABELS = 10
+
 export const RING_LABELS = [0, 90, 180, 270, 45, 135, 225, 315, 30, 60, 120, 150, 210, 240, 300, 330]
 
 export function HorizonRing({ opacityRef }: { opacityRef: RefObject<number> }) {
