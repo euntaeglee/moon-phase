@@ -38,7 +38,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
     n++
   }
   // 면 밀도(점/m²): 가까이 촘촘 → 거리 제곱으로 성기게 (화면 밀도가 비슷하게)
-  const dens = (d: number, base: number) => base * Math.min(1, Math.max(0.012, (60 / Math.max(d, 1)) ** 2))
+  const dens = (d: number, base: number) => base * Math.min(1, Math.max(0.007, (60 / Math.max(d, 1)) ** 2))
   const dist = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z)
   const count = (area: number, d: number, base: number) => {
     const f = area * dens(d, base)
@@ -66,7 +66,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         const wx = qx - ax, wy = qy - ay, wz = qz - az
         const area = 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx)
         const roof = nr[v * 3 + 1] > 0.5
-        const k = count(area, d, roof ? 1.2 : 2.6)
+        const k = count(area, d, roof ? 0.5 : 1.1)
         for (let i = 0; i < k; i++) {
           let r1 = rnd(), r2 = rnd()
           if (r1 + r2 > 1) (r1 = 1 - r1), (r2 = 1 - r2)
@@ -93,9 +93,9 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         }
       }
     }
-    flatLayer(t.roads, PK.road, 0.5)
-    flatLayer(t.green, PK.green, 0.4)
-    flatLayer(t.water, PK.water, 0.3)
+    flatLayer(t.roads, PK.road, 0.35)
+    flatLayer(t.green, PK.green, 0.25)
+    flatLayer(t.water, PK.water, 0.2)
     // ── 나무: 수관 껍질 쪽에 몰린 점 + 줄기
     const tr = t.trees?.attributes.aTree?.array as Float32Array | undefined
     if (tr) {
@@ -103,7 +103,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         const x = tr[i], z = tr[i + 1], sc = tr[i + 2], sd = tr[i + 3]
         const d = dist(x, z)
         if (d > 1500) continue
-        const m = Math.round(Math.max(6, Math.min(260, 260 * (40 / Math.max(d, 40)) ** 2)) * (0.8 + 0.4 * sd))
+        const m = Math.round(Math.max(5, Math.min(160, 160 * (40 / Math.max(d, 40)) ** 2)) * (0.8 + 0.4 * sd))
         const wide = 0.8 + 0.45 * ((sd * 7.13) % 1), tall = 0.85 + 0.35 * ((sd * 3.71) % 1)
         const cy = (2.4 + (5.7 - 2.4) * tall) * sc
         for (let j = 0; j < m; j++) {
@@ -120,7 +120,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
   }
 
   // ── 바탕 땅: 눈 둘레 고리 (가까울수록 촘촘)
-  for (let i = 0; i < 45_000; i++) {
+  for (let i = 0; i < 25_000; i++) {
     const r = 3 * Math.pow(600, rnd())
     const a = rnd() * Math.PI * 2
     add(eye.x + Math.sin(a) * r, 0.02, eye.z - Math.cos(a) * r, 0, 1, 0, PK.ground)
@@ -130,7 +130,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
   if (profile) {
     profile.layers.forEach((layer, k) => {
       const d0 = BANDS[k], d1 = BANDS[k + 1]
-      const per = [22, 16, 12, 9][k] ?? 8
+      const per = [14, 11, 9, 7][k] ?? 6
       for (let i = 0; i < AZ_STEPS; i++) {
         const ang = layer[i]
         if (ang < -0.02) continue

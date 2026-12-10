@@ -1191,6 +1191,7 @@ export const pointCloudVert = /* glsl */ `
   varying float vDist;
   varying vec3 vN;
   varying vec3 vWorld;
+  varying float vSize;
   void main() {
     vKind = aInfo.x;
     vRand = aInfo.y;
@@ -1200,12 +1201,13 @@ export const pointCloudVert = /* glsl */ `
     vec4 mv = viewMatrix * w;
     vDist = length(w.xyz - cameraPosition);
     gl_Position = projectionMatrix * mv;
-    // 점 크기: 실제 크기 ~4cm(능선은 더 크게)를 화면 픽셀로, 너무 작으면 1.2px로 받치고 밝기로 보정
-    float worldSize = vKind > 7.5 ? 18.0 : vKind > 5.5 ? 0.06 : 0.035;
+    // 강약: 실제 크기(벽 10cm·잎 14cm·땅 6cm·능선 30m)를 원근으로 → 가까울수록 크게. 100개 중 3개는 반짝이는 큰 점
+    float worldSize = vKind > 7.5 ? 12.0 : vKind > 5.5 ? 0.14 : (vKind > 1.5 && vKind < 5.5) ? 0.06 : 0.1;
     float px = worldSize * uPx / max(-mv.z, 0.1);
-    // 발밑 땅·길 점은 작게 (화면 아래가 굵은 알갱이로 덮이지 않게)
-    float cap = (vKind > 1.5 && vKind < 5.5) ? 1.8 : 3.0;
-    gl_PointSize = clamp(px, 1.1 * uDpr, cap * uDpr) * (0.75 + 0.5 * vRand);
+    float sparkle = step(0.97, vRand);
+    float cap = (vKind > 1.5 && vKind < 5.5) ? 4.0 : 9.0;
+    vSize = clamp(px, 1.6 * uDpr, cap * uDpr) * (0.6 + 0.8 * fract(vRand * 7.31)) * (1.0 + 1.4 * sparkle);
+    gl_PointSize = vSize;
   }
 `
 export const pointCloudFrag = /* glsl */ `
@@ -1215,55 +1217,80 @@ export const pointCloudFrag = /* glsl */ `
   uniform vec3 uForest;
   uniform vec3 uGrass;
   uniform vec3 uDusk;
-  uniform vec3 uFogColor;
-  uniform vec3 uSilNear;
+  uniform vec3 uInk2;
   uniform vec3 uMoonDir;
-  uniform vec3 uSunDir;
   uniform float uMoonLight;
-  uniform float uDay;
   uniform float uTime;
+  uniform float uDpr;
   varying float vKind;
   varying float vRand;
   varying float vDist;
   varying vec3 vN;
   varying vec3 vWorld;
+  varying float vSize;
   void main() {
+    // 둥근 점 + 가운데가 밝은 부드러운 빛 (큰 점일수록 번짐)
     vec2 q = gl_PointCoord - 0.5;
-    float disc = 1.0 - smoothstep(0.3, 0.5, length(q));
-    if (disc < 0.02) discard;
+    float r = length(q) * 2.0;
+    float core = 1.0 - smoothstep(0.35, 1.0, r);
+    float glow = exp(-r * r * 3.0);
+    float shape = mix(core, glow, smoothstep(3.0, 8.0, vSize / uDpr));
+    if (shape < 0.02) discard;
     float kind = vKind;
-    // 거리 감쇠: 가까울수록 밝게 (밤), 멀면 먼지처럼
-    float near = exp(-vDist / 420.0);
-    float mid = exp(-vDist / 1400.0);
-    // ── 밤
-    vec3 base = uMoon;
-    if (kind > 5.5 && kind < 6.5) base = mix(uMoon, uGrass * 2.4, 0.45);        // 잎
-    else if (kind > 6.5 && kind < 7.5) base = uMoon * 0.6;                       // 줄기
-    else if (kind > 3.5 && kind < 4.5) base = mix(uMoon, uGrass * 2.2, 0.35);    // 녹지
-    else if (kind > 4.5 && kind < 5.5) base = mix(uMoon, uCool * 1.4, 0.6);      // 물
-    else if (kind > 7.5) base = mix(uCool * 1.2, uMoon, 0.35);                   // 먼 산
-    float moonF = 0.55 + 0.45 * max(dot(normalize(vN + 1e-4), uMoonDir), 0.0) * step(0.5, length(vN));
-    float b = (0.07 + 0.93 * near) * moonF * (0.75 + 0.5 * uMoonLight);
-    if (kind > 7.5) b = 0.1 + 0.25 * mid;                                         // 능선
-    if (kind > 2.5 && kind < 3.5) b *= 1.35;                                      // 길은 한 톤 밝게
-    b += 0.06 * mid;
-    float tw = 0.85 + 0.15 * sin(uTime * (1.5 + vRand * 2.0) + vRand * 60.0);
-    vec3 night = base * b * tw;
-    // 바닥 가까이(발밑) 점은 더 은은하게 — 화면 아래가 하얗게 뭉치지 않게
-    night *= mix(0.35, 1.0, smoothstep(2.0, 40.0, vDist)) * ((vKind > 1.5 && vKind < 5.5) ? 0.7 : 1.0);
-    // ── 낮: 하늘 위 먹점
-    float k = clamp(log2(max(vDist, 1.0) / 18.0) / 7.8, 0.0, 1.0);
-    vec3 dayC = mix(uSilNear * 0.85, uFogColor, pow(k, 1.8) * 0.6);
-    if (kind > 5.5 && kind < 6.5) dayC = mix(dayC, uForest, 0.35 * (1.0 - k));
-    float sunF = max(dot(normalize(vN + 1e-4), uSunDir), 0.0) * step(0.5, length(vN));
-    dayC *= 1.0 + 0.35 * sunF * (1.0 - k);
-    // 지평선 하늘이 밝으면(낮·해질녘) 하늘 위 먹점, 어두우면(밤) 달빛 점
-    // 점 세계는 늘 밤 톤 (사용자 결정) — 하늘은 낮에 어둡게 눌러 대비 확보
-    float dayDay = 0.0;
-    vec3 col = mix(night, dayC, dayDay);
-    float a = disc * mix(clamp(0.35 + 0.65 * b * 3.0, 0.0, 1.0), mix(1.0, 0.6, k), dayDay);
-    col = min(max(col, vec3(0.0)), vec3(8.0));
-    gl_FragColor = vec4(col, a);
+    float near = exp(-vDist / 380.0);
+    float mid = exp(-vDist / 1600.0);
+    float hasN = step(0.5, length(vN));
+    float moonF = max(dot(normalize(vN + 1e-4), uMoonDir), 0.0) * hasN;
+    // ── 색 (종류별 팔레트)
+    vec3 col;
+    float b;
+    if (kind < 0.5) {                       // 벽: 푸른 은빛, 달 쪽 면은 따뜻하게
+      col = mix(mix(uCool, uMoon, 0.45), uHalo, moonF * 0.8);
+      b = 0.06 + 0.94 * near;
+      b *= 0.7 + 0.6 * moonF * (0.5 + 0.5 * uMoonLight);
+      // 높을수록 살짝 차갑게 (하늘에 녹아듦)
+      col = mix(col, uCool, smoothstep(30.0, 200.0, vWorld.y) * 0.4);
+    } else if (kind < 1.5) {                // 지붕: 달빛
+      col = uMoon;
+      b = 0.15 + 0.6 * near;
+    } else if (kind < 2.5) {                // 바탕 땅: 아주 은은한 회청
+      col = mix(uCool, uMoon, 0.3);
+      b = 0.05 + 0.25 * near;
+    } else if (kind < 3.5) {                // 길: 가로등 호박빛, 가까이 밝게
+      col = mix(uDusk, uHalo, 0.35 + 0.3 * fract(vRand * 3.7));
+      b = 0.1 + 0.8 * near;
+    } else if (kind < 4.5) {                // 녹지
+      col = mix(uGrass, uForest, 0.4) * 2.2;
+      b = 0.08 + 0.45 * near;
+    } else if (kind < 5.5) {                // 물: 청빛 + 달빛 반짝임
+      col = mix(uCool * 1.3, uMoon, step(0.9, vRand) * 0.6);
+      b = 0.1 + 0.6 * near;
+    } else if (kind < 6.5) {                // 잎: 청록 ~ 연두, 달 쪽은 은빛
+      col = mix(uGrass * 2.4, uForest * 3.2, fract(vRand * 5.3));
+      col = mix(col, uMoon, moonF * 0.35);
+      b = 0.15 + 0.85 * near;
+    } else if (kind < 7.5) {                // 줄기
+      col = mix(uDusk, uMoon, 0.4) * 0.7;
+      b = 0.12 + 0.5 * near;
+    } else {                                // 먼 산: 남보라 먼지
+      col = mix(uCool, uInk2 * 4.0, 0.55);
+      b = 0.025 + 0.05 * mid;   // 많은 점이 겹쳐 더해지므로 아주 옅게 (지평선이 하얀 띠가 되지 않게)
+    }
+    // 반짝이 점은 더 밝게 + 천천히 깜빡
+    float sparkle = step(0.97, vRand);
+    b *= 1.0 + 1.6 * sparkle * (0.6 + 0.4 * sin(uTime * (1.2 + vRand * 2.0) + vRand * 80.0));
+    b *= 0.88 + 0.12 * sin(uTime * (1.5 + vRand * 2.0) + vRand * 60.0);
+    // 먼 점이 지평선 몇 픽셀에 몰려 더해지면 하얀 선이 됨 → 눈높이(앙각 0) 근처의 먼 점은 덜 밝게
+    float elev = abs(vWorld.y - cameraPosition.y) / max(vDist, 1.0);
+    b *= mix(1.0, smoothstep(0.0, 0.02, elev), smoothstep(150.0, 900.0, vDist));
+    // 땅·길·녹지·물 점은 멀수록 빠르게 사라짐 — 먼 평면 점이 지평선 한 줄에 몰려 더해지면 하얀 선이 됨
+    if (kind > 1.5 && kind < 5.5) b *= exp(-vDist / 500.0);
+    // 발밑은 덜 밝게 (화면 아래가 하얗게 뭉치지 않게)
+    b *= mix(0.4, 1.0, smoothstep(2.0, 35.0, vDist));
+    vec3 c = col * b * shape;
+    c = min(max(c, vec3(0.0)), vec3(6.0));
+    // 더하기 합성(겹친 곳이 은은히 밝아짐) — three의 AdditiveBlending은 색×알파를 더하므로 알파 1
+    gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
   }
 `

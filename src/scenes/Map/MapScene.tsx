@@ -485,6 +485,8 @@ function PointCloud({ tiles, tilesKey, eye, profile, shared, visibleK }: { tiles
         uniforms: { ...shared, uPx: { value: 800 }, uDpr: { value: 1 } },
         transparent: true,
         depthWrite: false,
+        // 더하기 합성: 점이 겹친 곳(가까운 벽·수관)이 은은히 빛남
+        blending: THREE.AdditiveBlending,
       }),
     [shared],
   )
