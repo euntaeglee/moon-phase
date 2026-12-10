@@ -251,35 +251,80 @@ export const atmosphereFrag = /* glsl */ `
 
 export const moonVert = /* glsl */ `
   varying vec3 vN;
-  varying vec3 vP;
+  varying vec3 vEast;
+  varying vec3 vNorth;
+  varying vec3 vWorld;
   varying vec2 vUv;
   void main() {
-    vN = normalize(mat3(modelMatrix) * normal);
-    vP = position;
+    vec3 n = normalize(position);
+    // 구 지오메트리: 경도 0° = +X, 동쪽(경도 +) = −Z, 북극 = +Y → 동·북 접선 (LOLA 경사 지도용)
+    vec3 e = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-5, 0.0, 0.0));
+    vec3 no = cross(n, e);
+    mat3 m = mat3(modelMatrix);
+    vN = normalize(m * n);
+    vEast = normalize(m * e);
+    vNorth = normalize(m * no);
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vWorld = w.xyz;
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * w;
   }
 `
 
-/** 지구본의 달: LROC 지도(있으면) — 메시가 동주기 자전으로 돌아 늘 앞면이 지구를 향함 */
+/**
+ * 지구본의 달 — NASA LROC 색 지도 + LOLA 경사(실제 산맥·크레이터 벽 음영), Lommel–Seeliger 반사
+ * (보름달이 가장자리까지 고르게 밝은 실제 달), 터미네이터 근처 요철 강조, 어두운 면의 지구조.
+ */
 export const moonFrag = /* glsl */ `
   uniform vec3 uSun;
   uniform vec3 uMoon;
   uniform vec3 uInk1;
+  uniform vec3 uEarthshineCol;
+  uniform vec3 uHalo;
   uniform sampler2D uMap;
   uniform float uHasMap;
+  uniform float uMapGain;
+  uniform sampler2D uSlope;
+  uniform float uHasSlope;
+  uniform float uSlopeScale;
+  uniform float uEarthshine;
   varying vec3 vN;
-  varying vec3 vP;
+  varying vec3 vEast;
+  varying vec3 vNorth;
+  varying vec3 vWorld;
   varying vec2 vUv;
   void main() {
     vec3 n = normalize(vN);
-    float d = dot(n, uSun);
-    float lit = smoothstep(-0.03, 0.08, d) * (0.35 + 0.65 * max(d, 0.0));
-    vec3 alb = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : vec3(0.62);
-    // 토큰 달빛 색으로 물들이고 대비를 살짝 키움 (바다가 또렷하게)
-    float g = dot(alb, vec3(0.333));
-    vec3 surf = uMoon * clamp(0.25 + 1.25 * g, 0.0, 1.3);
-    vec3 col = mix(uInk1 * 1.4, surf, lit);
+    vec3 v = normalize(cameraPosition - vWorld);
+    vec3 alb;
+    if (uHasMap > 0.5) {
+      vec3 t = texture2D(uMap, vUv).rgb;
+      // 지도 밝기 → 토큰 달빛, 바다·고지대 대비를 살짝 키움
+      alb = uMoon * pow(t * uMapGain, vec3(1.15));
+    } else alb = uMoon * 0.8;
+    float mu0 = dot(n, uSun);
+    float mu = max(dot(n, v), 0.04);
+    float ls = mu0 > 0.0 ? 2.0 * mu0 / (mu0 + mu) : 0.0;
+    float lit = clamp(mix(ls, max(mu0, 0.0) * 1.15, 0.3), 0.0, 1.3);
+    lit *= smoothstep(-0.02, 0.05, mu0 + 0.015);
+    if (uHasSlope > 0.5) {
+      vec2 sl = (texture2D(uSlope, vUv).rg - 0.5) * uSlopeScale;
+      vec3 nt = normalize(n - (sl.x * normalize(vEast) + sl.y * normalize(vNorth)));
+      float rel = dot(nt, uSun) - mu0;
+      float grazing = 1.0 - smoothstep(0.02, 0.6, mu0);
+      lit *= clamp(1.0 + rel * (0.45 + 3.2 * grazing) / (mu0 + 0.25) * smoothstep(0.05, 0.3, mu), 0.2, 1.45);
+      // 터미네이터 너머 산꼭대기가 먼저 햇빛을 받음
+      lit += max(dot(nt, uSun), 0.0) * step(mu0, 0.0) * (1.0 - smoothstep(-0.07, 0.0, mu0)) * 0.9;
+    }
+    vec3 col = alb * lit * 1.08;
+    // 지구조 — 그믐·초승 무렵 어두운 면이 푸르스름하게 은은히
+    float dark = 1.0 - smoothstep(-0.06, 0.06, mu0);
+    col += uEarthshineCol * alb * uEarthshine * dark * (0.55 + 0.45 * mu);
+    // 어두운 면도 배경보다 아주 조금 밝게 — 원반 실루엣이 남게
+    col = max(col, uInk1 * 0.9);
+    // 밝은 면 가장자리에 아주 옅은 따뜻한 빛 번짐
+    float limb = pow(1.0 - mu, 3.0) * smoothstep(-0.1, 0.4, mu0);
+    col += uHalo * limb * 0.12;
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -307,32 +352,120 @@ export const glowFrag = /* glsl */ `
   }
 `
 
+/** 실제 별(BSC5) + 배경 먼지별 — 크기·색은 등급·색온도, 반짝임은 별마다 다른 위상 */
 export const starsVert = /* glsl */ `
   attribute float aSize;
-  attribute float aTint;
+  attribute vec3 aColor;
+  attribute float aPhase;
   uniform float uPixelRatio;
-  varying float vTint;
-  varying float vSize;
+  uniform float uTime;
+  uniform float uTwinkle;
+  varying vec3 vColor;
+  varying float vAlpha;
   void main() {
-    vTint = aTint;
-    vSize = aSize;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = aSize * uPixelRatio;
+    float tw = 1.0 + uTwinkle * (0.22 * sin(uTime * (1.3 + aPhase * 2.1) + aPhase * 40.0) + 0.12 * sin(uTime * (3.7 + aPhase) + aPhase * 13.0));
+    float sz = aSize * uPixelRatio;
+    // 1.5px 아래로는 크기 대신 밝기로 (픽셀 깜빡임 방지)
+    vAlpha = clamp(sz / 1.5, 0.15, 1.0) * tw;
+    gl_PointSize = max(sz, 1.5 * uPixelRatio) * (0.9 + 0.1 * tw);
+    vColor = aColor;
   }
 `
 
 export const starsFrag = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vec2 d = gl_PointCoord - 0.5;
+    float r = length(d) * 2.0;
+    float core = exp(-r * r * 9.0);
+    float halo = exp(-r * 3.2) * 0.35;
+    float a = (core + halo) * vAlpha * (1.0 - smoothstep(0.85, 1.0, r));
+    gl_FragColor = vec4(vColor * a, a);
+    #include <colorspace_fragment>
+  }
+`
+
+/**
+ * 은하수·성운 — 하늘 구(안쪽 면). 은하 좌표(극·중심 방향)를 받아 은하면을 따라 띠,
+ * 중심 쪽 팽대부, 먼지띠(암흑대), 띄엄띄엄 색 성운. 모두 아주 옅게 (지구·달이 주인공).
+ */
+export const milkyWayVert = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = p.xyww;
+  }
+`
+
+export const milkyWayFrag = /* glsl */ `
+  uniform vec3 uPole;    // 은하 북극
+  uniform vec3 uCenter;  // 은하 중심
   uniform vec3 uMoon;
   uniform vec3 uCool;
-  varying float vTint;
-  varying float vSize;
+  uniform vec3 uDusk;
+  uniform vec3 uHalo;
+  uniform vec3 uInk2;
+  uniform float uStrength;
+  varying vec3 vDir;
+  float hash31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float noise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x), mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x), mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * noise(p); p = p * 2.03 + 3.1; a *= 0.5; } return s; }
   void main() {
-    float r = length(gl_PointCoord - 0.5) * 2.0;
-    float a = pow(clamp(1.0 - r, 0.0, 1.0), 2.2);
-    vec3 col = mix(uMoon, uCool, vTint);
-    a *= clamp(vSize / 2.2, 0.25, 0.9);
-    gl_FragColor = vec4(col * a, a);
+    vec3 d = normalize(vDir);
+    float b = asin(clamp(dot(d, uPole), -1.0, 1.0));       // 은위
+    float l = acos(clamp(dot(normalize(d - uPole * dot(d, uPole)), uCenter), -1.0, 1.0)); // 은경(0~π)
+    float warp = (fbm(d * 3.0) - 0.5) * 0.22;
+    float bb = b + warp;
+    float bulge = exp(-l * l / 0.55);                        // 중심 팽대부
+    float width = 0.16 + 0.1 * bulge;
+    float band = exp(-bb * bb / (width * width));
+    float clouds = fbm(d * 7.0 + 1.7);
+    float fine = fbm(d * 22.0);
+    float glow = band * (0.35 + 0.65 * bulge) * (0.45 + 0.9 * clouds) * (0.75 + 0.5 * fine);
+    // 먼지띠: 은하면 바로 위 어두운 물결
+    float lane = exp(-pow((bb + 0.025) / 0.05, 2.0)) * smoothstep(0.35, 0.65, fbm(d * 11.0 + 7.0)) * (0.4 + 0.6 * bulge);
+    glow *= 1.0 - 0.75 * lane;
+    vec3 col = mix(uCool * 0.9, uMoon, 0.35 + 0.4 * bulge);
+    col = mix(col, uDusk, bulge * 0.35 * clouds);
+    vec3 c = col * glow * 0.16;
+    // 색 성운 — 은하면 근처 여기저기 옅은 얼룩 (붉은 수소·푸른 반사)
+    float neb = smoothstep(0.58, 0.85, fbm(d * 4.0 + 11.0)) * (0.35 + 0.65 * band);
+    float hue = fbm(d * 2.0 + 5.0);
+    c += mix(uDusk, uCool, smoothstep(0.4, 0.6, hue)) * neb * (0.55 + 0.45 * fine) * 0.05;
+    // 은하 밖 아주 옅은 성간 안개 (완전한 검정보다 깊이감)
+    c += uInk2 * 0.18 * fbm(d * 2.5 + 2.0);
+    gl_FragColor = vec4(c * uStrength, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+/** 유성 — 늘인 사각형, u: 0 = 꼬리 · 1 = 머리, v: 폭 */
+export const meteorVert = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+export const meteorFrag = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uAlpha;
+  varying vec2 vUv;
+  void main() {
+    float w = 1.0 - abs(vUv.y - 0.5) * 2.0;
+    float tail = pow(vUv.x, 2.4);
+    float head = exp(-pow((1.0 - vUv.x) * 18.0, 2.0)) * 1.6;
+    float a = (tail * pow(w, 3.0) + head * pow(w, 6.0)) * uAlpha;
+    gl_FragColor = vec4(uColor * a, a);
     #include <colorspace_fragment>
   }
 `

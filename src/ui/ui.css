@@ -338,7 +338,7 @@ dl { margin: 0; }
 /* 3D 라벨 — 씬이 transform/opacity만 갱신 */
 .globe-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .globe-label { position: absolute; top: 0; left: 0; white-space: nowrap; will-change: transform; transition: opacity 0.25s; }
-.globe-label-moon span { display: block; transform: translate(-50%, 22px); font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--halo); opacity: 0.85; }
+.globe-label-moon span { display: block; transform: translate(-50%, 8px); font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.06em; color: var(--halo); opacity: 0.85; }
 .globe-label-pin span {
   display: block;
   transform: translate(14px, -50%);

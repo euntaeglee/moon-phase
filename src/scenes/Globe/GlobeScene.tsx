@@ -20,6 +20,10 @@ import {
   landVert,
   glowFrag,
   glowVert,
+  meteorFrag,
+  meteorVert,
+  milkyWayFrag,
+  milkyWayVert,
   moonFrag,
   moonVert,
   oceanFrag,
@@ -33,16 +37,21 @@ import { loadLandMask } from './landMask'
 import { labelTier, landFill } from './lod'
 import { handoff } from '../../store/handoff'
 import { PLACES } from '../../data/places'
+import { loadStars, tempToRgb } from '../../data/stars'
+import { raDecToVec } from '../../astro/sky'
 
 /** 축소 표시한 달 궤도 반지름 (지구 반지름 = 1). 실제는 ≈ 60 */
 export const ORBIT_R = 2.05
 const MEAN_MOON_R = 384_400 / EARTH_RADIUS_KM
-const MOON_R = 0.07
+/** 달이 주인공 — 실제 비율(0.27)보다 작지만 지도·지형이 읽히는 크기 */
+const MOON_R = 0.15
 const SHELL = 1.06
-const CAM_DIST = 6.6
+const CAM_DIST = 9.4
 /** 가장 먼 거리 — 여기서 더 축소하면 태양계 */
 const MAX_DIST = 16
 const OUT_WHEEL = 520
+/** 첫 구도에서 달 궤도면을 내려다보는 최소 각 — 궤도 반지름 2.05·sin(이 각) > 지구+달 반지름이면 달이 지구 뒤로 안 숨음 */
+const ORBIT_VIEW = (40 * Math.PI) / 180
 const C = (hex: string) => new THREE.Color(hex)
 
 export interface GlobeSceneProps {
@@ -204,38 +213,166 @@ function Atmosphere({ sun }: { sun: THREE.Vector3 }) {
   )
 }
 
-/* ───────── 별 (배경, 무작위·고정 시드) ───────── */
-function Stars() {
+/* ───────── 우주: 실제 별(BSC5) · 은하수 · 성운 · 유성 ───────── */
+const SKY_R = 60
+const v3e = (v: Vec3) => v3(globeToThree(v))
+// 은하 북극 (RA 192.86°, Dec +27.13°) · 은하 중심 (RA 266.40°, Dec −28.94°), J2000
+const GAL_POLE = v3e(raDecToVec(192.859, 27.128))
+const GAL_CENTER = v3e(raDecToVec(266.405, -28.936))
+
+/** 별·은하수는 관성 좌표(J2000) — 달 궤도와 같은 그룹(rotation-y = spin0)에 넣어 실제 하늘과 같은 자리 */
+function SkyField({ reducedMotion }: { reducedMotion?: boolean }) {
   const { gl } = useThree()
-  const geom = useMemo(() => {
-    let s = 7
-    const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646
-    const N = 2400
-    const pos = new Float32Array(N * 3)
-    const size = new Float32Array(N)
-    const tint = new Float32Array(N)
-    for (let i = 0; i < N; i++) {
-      const u = rnd() * 2 - 1
-      const t = rnd() * Math.PI * 2
-      const r = Math.sqrt(1 - u * u)
-      pos.set([r * Math.cos(t) * 60, u * 60, r * Math.sin(t) * 60], i * 3)
-      size[i] = 0.8 + Math.pow(rnd(), 6) * 2.6
-      tint[i] = rnd() * 0.7
+  const [geom, setGeom] = useState<THREE.BufferGeometry | null>(null)
+  useEffect(() => {
+    let live = true
+    loadStars().then((cat) => {
+      if (!live) return
+      // 실제 별 + 은하면 쪽에 몰린 희미한 먼지별 (맨눈 한계 너머의 깊이감)
+      let seed = 11
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+      const DUST = 5200
+      const n = (cat?.count ?? 0) + DUST
+      const pos = new Float32Array(n * 3)
+      const size = new Float32Array(n)
+      const col = new Float32Array(n * 3)
+      const ph = new Float32Array(n)
+      let k = 0
+      if (cat) {
+        for (let i = 0; i < cat.count; i++, k++) {
+          const d = v3e([cat.dir[i * 3], cat.dir[i * 3 + 1], cat.dir[i * 3 + 2]]).multiplyScalar(SKY_R)
+          pos.set([d.x, d.y, d.z], k * 3)
+          const m = cat.mag[i]
+          size[k] = THREE.MathUtils.clamp(5.2 * Math.pow(10, -0.4 * (m - 1) * 0.42), 0.7, 7)
+          const [r, g, b] = tempToRgb(cat.temp[i])
+          const lum = THREE.MathUtils.clamp(Math.pow(10, -0.4 * (m - 2.2)) * 0.95, 0.26, 1.8)
+          // 색은 살짝만 (채도 40%)
+          const avg = (r + g + b) / 3
+          col.set([(avg + (r - avg) * 0.55) * lum, (avg + (g - avg) * 0.55) * lum, (avg + (b - avg) * 0.55) * lum], k * 3)
+          ph[k] = rnd()
+        }
+      }
+      const tmp = new THREE.Vector3()
+      for (let i = 0; i < DUST; i++, k++) {
+        // 은하면 쪽으로 몰리게: 무작위 방향을 은위가 작아지도록 당김
+        const u = rnd() * 2 - 1
+        const t = rnd() * Math.PI * 2
+        const r = Math.sqrt(1 - u * u)
+        tmp.set(r * Math.cos(t), u, r * Math.sin(t))
+        if (rnd() < 0.55) {
+          const b = tmp.dot(GAL_POLE)
+          tmp.addScaledVector(GAL_POLE, -b * (0.6 + 0.35 * rnd())).normalize()
+        }
+        tmp.multiplyScalar(SKY_R)
+        pos.set([tmp.x, tmp.y, tmp.z], k * 3)
+        size[k] = 0.6 + Math.pow(rnd(), 4) * 1.1
+        const l = 0.12 + 0.2 * rnd()
+        const c = rnd()
+        col.set([l * (0.9 + 0.1 * c), l * 0.95, l * (1.05 - 0.1 * c)], k * 3)
+        ph[k] = rnd()
+      }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+      g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
+      g.setAttribute('aColor', new THREE.BufferAttribute(col, 3))
+      g.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1))
+      setGeom(g)
+    })
+    return () => {
+      live = false
     }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
-    g.setAttribute('aTint', new THREE.BufferAttribute(tint, 1))
-    return g
   }, [])
-  const uniforms = useMemo(
-    () => ({ uPixelRatio: { value: gl.getPixelRatio() }, uMoon: { value: C(TOKENS.moon) }, uCool: { value: C(TOKENS.cool) } }),
-    [gl],
+  useEffect(() => () => geom?.dispose(), [geom])
+  const starU = useMemo(() => ({ uPixelRatio: { value: gl.getPixelRatio() }, uTime: { value: 0 }, uTwinkle: { value: reducedMotion ? 0 : 1 } }), [gl, reducedMotion])
+  const mwU = useMemo(
+    () => ({
+      uPole: { value: GAL_POLE },
+      uCenter: { value: GAL_CENTER },
+      uMoon: { value: C(TOKENS.moon) },
+      uCool: { value: C(TOKENS.cool) },
+      uDusk: { value: C(TOKENS.dusk) },
+      uHalo: { value: C(TOKENS.halo) },
+      uInk2: { value: C(TOKENS.ink2) },
+      uStrength: { value: 1 },
+    }),
+    [],
   )
+  useFrame(({ clock }) => {
+    starU.uTime.value = clock.elapsedTime
+  })
   return (
-    <points geometry={geom} raycast={() => null}>
-      <shaderMaterial vertexShader={starsVert} fragmentShader={starsFrag} uniforms={uniforms} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
-    </points>
+    <>
+      <mesh raycast={() => null} renderOrder={-20} frustumCulled={false}>
+        <sphereGeometry args={[SKY_R * 1.4, 64, 32]} />
+        <shaderMaterial vertexShader={milkyWayVert} fragmentShader={milkyWayFrag} uniforms={mwU} side={THREE.BackSide} depthWrite={false} />
+      </mesh>
+      {geom && (
+        <points geometry={geom} raycast={() => null} renderOrder={-19} frustumCulled={false}>
+          <shaderMaterial vertexShader={starsVert} fragmentShader={starsFrag} uniforms={starU} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+        </points>
+      )}
+    </>
+  )
+}
+
+/** 유성 — 몇 초에 하나, 시야 안 하늘을 비스듬히 긋고 사라짐 (모션 줄이기면 없음) */
+function Meteors({ reducedMotion }: { reducedMotion?: boolean }) {
+  const ref = useRef<THREE.Mesh>(null)
+  const u = useMemo(() => ({ uColor: { value: C(TOKENS.halo) }, uAlpha: { value: 0 } }), [])
+  const st = useRef({ t: -1, next: 2.5, dur: 0.9, from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 6 })
+  const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), r: new THREE.Vector3(), up: new THREE.Vector3() }), [])
+  useFrame(({ camera, clock }, dt) => {
+    const m = ref.current
+    if (!m || reducedMotion) return
+    const S = st.current
+    const now = clock.elapsedTime
+    if (S.t < 0) {
+      if (now < S.next) {
+        m.visible = false
+        return
+      }
+      // 화면 안 무작위 지점, 지구 뒤 먼 하늘(카메라 앞 40)에서 비스듬히
+      const fwd = tmp.a.set(0, 0, -1).applyQuaternion(camera.quaternion)
+      const right = tmp.r.set(1, 0, 0).applyQuaternion(camera.quaternion)
+      const up = tmp.up.set(0, 1, 0).applyQuaternion(camera.quaternion)
+      const sx = (Math.random() * 2 - 1) * 14
+      const sy = Math.random() * 9 + 2
+      S.from.copy(camera.position).addScaledVector(fwd, 40).addScaledVector(right, sx).addScaledVector(up, sy)
+      const ang = -0.35 - Math.random() * 0.8
+      const side = sx > 0 ? -1 : 1
+      S.dir.copy(right).multiplyScalar(Math.cos(ang) * side).addScaledVector(up, Math.sin(ang)).normalize()
+      S.len = 4 + Math.random() * 5
+      S.dur = 0.7 + Math.random() * 0.6
+      S.t = 0
+    }
+    S.t += dt / S.dur
+    if (S.t >= 1) {
+      S.t = -1
+      S.next = now + 3 + Math.random() * 7
+      m.visible = false
+      return
+    }
+    const e = S.t
+    // 머리 위치가 앞으로, 꼬리는 길게 늘었다가 줄어듦
+    const head = tmp.b.copy(S.from).addScaledVector(S.dir, S.len * 2.2 * e)
+    const tail = Math.sin(Math.PI * Math.min(1, e * 1.2)) * S.len
+    m.visible = true
+    m.position.copy(head).addScaledVector(S.dir, -tail / 2)
+    m.quaternion.setFromUnitVectors(tmp.a.set(1, 0, 0), S.dir)
+    // 폭 방향을 카메라 쪽으로 (빌보드 띠)
+    const toCam = tmp.r.copy(camera.position).sub(m.position).normalize()
+    const side = tmp.up.crossVectors(S.dir, toCam).normalize()
+    const zAxis = new THREE.Vector3().crossVectors(S.dir, side)
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(S.dir, side, zAxis))
+    m.scale.set(Math.max(tail, 0.01), 0.06, 1)
+    u.uAlpha.value = Math.sin(Math.PI * e) * 0.9
+  })
+  if (reducedMotion) return null
+  return (
+    <mesh ref={ref} raycast={() => null} renderOrder={-18} frustumCulled={false} visible={false}>
+      <planeGeometry args={[1, 1]} />
+      <shaderMaterial vertexShader={meteorVert} fragmentShader={meteorFrag} uniforms={u} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+    </mesh>
   )
 }
 
@@ -253,41 +390,86 @@ function Glow({ position, size, color, intensity, falloff = 2.2 }: { position: T
 }
 
 /* ───────── 달 + 궤도 ───────── */
-const MOON_TEX = 'assets/moon/lroc-1k.webp'
-/** 달: 실제 지도 + 몸체 축(동주기 자전·칭동)대로 돌림 → 공전하는 동안 늘 같은 면이 지구를 봄 */
+const MOON_TEX_SM = 'assets/moon/lroc-1k.webp'
+const MOON_TEX_LG = 'assets/moon/lroc-4k.webp'
+/** LOLA 경사 지도 — 인코딩 배율은 하늘 화면(ground.tsx SLOPE_K)과 같음 */
+const MOON_SLOPE = 'assets/moon/slope-4.webp'
+const SLOPE_K = 1.3285
+/** 달: 실제 지도 + 지형 + 몸체 축(동주기 자전·칭동)대로 돌림 → 공전하는 동안 늘 같은 면이 지구를 봄 */
 function Moon({ pos, sun, basis }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4 }) {
   const uniforms = useMemo(
-    () => ({ uSun: { value: new THREE.Vector3() }, uMoon: { value: C(TOKENS.moon) }, uInk1: { value: C(TOKENS.ink1) }, uMap: { value: null as THREE.Texture | null }, uHasMap: { value: 0 } }),
+    () => ({
+      uSun: { value: new THREE.Vector3() },
+      uMoon: { value: C(TOKENS.moon) },
+      uInk1: { value: C(TOKENS.ink1) },
+      uHalo: { value: C(TOKENS.halo) },
+      uEarthshineCol: { value: C(TOKENS.earthshine) },
+      uEarthshine: { value: 0.3 },
+      uMap: { value: null as THREE.Texture | null },
+      uHasMap: { value: 0 },
+      uMapGain: { value: 1 / 0.447 },
+      uSlope: { value: null as THREE.Texture | null },
+      uHasSlope: { value: 0 },
+      uSlopeScale: { value: (2 / SLOPE_K) * 2.6 },
+    }),
     [],
   )
+  // 머티리얼을 직접 만들어 넘김 — JSX uniforms 프롭은 복사돼서, 나중에 받은 지도가 셰이더에 안 들어감
+  const mat = useMemo(() => new THREE.ShaderMaterial({ vertexShader: moonVert, fragmentShader: moonFrag, uniforms }), [uniforms])
+  useEffect(() => () => mat.dispose(), [mat])
   uniforms.uSun.value.copy(sun)
+  // 위상각(지구에서 본 해–달) → 초승·그믐일수록 지구조가 셈
+  const toEarth = pos.clone().negate().normalize()
+  const phaseCos = sun.dot(toEarth)
+  uniforms.uEarthshine.value = 0.04 + 0.2 * ((1 - phaseCos) / 2) ** 2
+  const { gl } = useThree()
   useEffect(() => {
     let live = true
-    new THREE.TextureLoader().load(
-      `${import.meta.env.BASE_URL}${MOON_TEX}`,
-      (tx) => {
-        if (!live) return tx.dispose()
-        tx.colorSpace = THREE.SRGBColorSpace
-        tx.anisotropy = 4
-        uniforms.uMap.value = tx
-        uniforms.uHasMap.value = 1
-      },
-      undefined,
-      () => {},
-    )
+    const owned: THREE.Texture[] = []
+    const loader = new THREE.TextureLoader()
+    const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy())
+    const use = (url: string, then?: () => void) =>
+      loader.load(
+        `${import.meta.env.BASE_URL}${url}`,
+        (tx) => {
+          owned.push(tx)
+          if (!live) return
+          tx.colorSpace = THREE.SRGBColorSpace
+          tx.wrapS = THREE.RepeatWrapping
+          tx.anisotropy = aniso
+          uniforms.uMap.value = tx
+          uniforms.uHasMap.value = 1
+          then?.()
+        },
+        undefined,
+        () => then?.(),
+      )
+    // 작은 지도(56KB) 먼저, 4K(1MB)로 교체 — 실패하면 그 전 단계 그대로
+    use(MOON_TEX_SM, () => use(MOON_TEX_LG))
+    loader.load(`${import.meta.env.BASE_URL}${MOON_SLOPE}`, (tx) => {
+      owned.push(tx)
+      if (!live) return
+      tx.colorSpace = THREE.NoColorSpace
+      tx.wrapS = THREE.RepeatWrapping
+      tx.anisotropy = aniso
+      uniforms.uSlope.value = tx
+      uniforms.uHasSlope.value = 1
+    })
     return () => {
       live = false
-      uniforms.uMap.value?.dispose()
+      owned.forEach((t) => t.dispose())
     }
-  }, [uniforms])
+  }, [uniforms, gl])
   const q = useMemo(() => new THREE.Quaternion().setFromRotationMatrix(basis), [basis])
+  // 헤일로: 밝은 면이 클수록(보름) 넓고 밝게
+  const lit = (1 + phaseCos) / 2
   return (
     <group position={pos}>
-      <mesh raycast={() => null} quaternion={q}>
-        <sphereGeometry args={[MOON_R, 64, 40]} />
-        <shaderMaterial vertexShader={moonVert} fragmentShader={moonFrag} uniforms={uniforms} />
+      <Glow position={new THREE.Vector3()} size={MOON_R * 16} color={TOKENS.halo} intensity={0.08 + 0.22 * lit} falloff={2.6} />
+      <Glow position={new THREE.Vector3()} size={MOON_R * 5} color={TOKENS.halo} intensity={0.1 + 0.35 * lit} falloff={2.2} />
+      <mesh raycast={() => null} quaternion={q} renderOrder={3} material={mat}>
+        <sphereGeometry args={[MOON_R, 128, 96]} />
       </mesh>
-      <Glow position={new THREE.Vector3()} size={MOON_R * 9} color={TOKENS.halo} intensity={0.35} falloff={3} />
     </group>
   )
 }
@@ -347,19 +529,23 @@ function Pin({ normal, reducedMotion }: { normal: THREE.Vector3; reducedMotion?:
 }
 
 /** 월드 좌표 → 캔버스 픽셀. 지구 뒤에 가려지면 숨김 */
-function LabelTracker({ items }: { items: { el: RefObject<HTMLElement | null>; pos: THREE.Vector3; surface?: boolean }[] }) {
+function LabelTracker({ items }: { items: { el: RefObject<HTMLElement | null>; pos: THREE.Vector3; surface?: boolean; below?: number }[] }) {
   const { camera, size } = useThree()
   const v = useMemo(() => new THREE.Vector3(), [])
   const ray = useMemo(() => new THREE.Ray(), [])
   const sphere = useMemo(() => new THREE.Sphere(new THREE.Vector3(), 1), [])
   const hit = useMemo(() => new THREE.Vector3(), [])
+  const up = useMemo(() => new THREE.Vector3(), [])
   useFrame(() => {
     // 이번 프레임에 움직인 카메라의 역행렬로 (안 그러면 한 프레임 늦게 따라가 스크롤 중 글씨가 떨림)
     camera.updateMatrixWorld()
     for (const it of items) {
       const el = it.el.current
       if (!el) continue
-      v.copy(it.pos).project(camera)
+      v.copy(it.pos)
+      // 구체 바로 아래에 붙이기 (확대해도 원반과 안 겹치게): 화면 위쪽 방향으로 반지름만큼 내림
+      if (it.below) v.addScaledVector(up.set(0, 1, 0).applyQuaternion(camera.quaternion), -it.below)
+      v.project(camera)
       let vis = v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 ? 1 : 0
       if (it.surface) {
         // 표면 점: 카메라 쪽을 향할수록 보임
@@ -465,6 +651,8 @@ interface RigProps {
   target: THREE.Vector3
   /** 지구 자전 표시각 (지역 → 화면 좌표) */
   rot?: number
+  /** 달 궤도면 법선 — 첫 구도에서 이 면을 비스듬히 위에서 보게 */
+  orbitN?: THREE.Vector3
   reducedMotion?: boolean
   flight?: GlobeFlight | null
   onFlightDone?: () => void
@@ -490,7 +678,7 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlightDone, onDive, onNear, onOut, onFar }: RigProps) {
+function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight, onFlightDone, onDive, onNear, onOut, onFar }: RigProps) {
   const controls = useRef<OrbitControlsImpl>(null)
   // 지구가 자전하므로 핀의 화면상 위치 = 지역 좌표를 자전각만큼 돌린 것 (리스너 클로저에서도 최신값을 쓰게 ref)
   const targetW = useRef(new THREE.Vector3())
@@ -507,8 +695,19 @@ function CameraRig({ target: targetLocal, rot = 0, reducedMotion, flight, onFlig
   const doneRef = useRef(onFlightDone)
   doneRef.current = onFlightDone
 
-  // 살짝 남쪽에서 비스듬히 → 북반구가 위로 보이며 입체감
-  const tiltedDir = (v: THREE.Vector3, tilt = 0.18) => v.clone().normalize().add(new THREE.Vector3(0, -tilt, 0)).normalize()
+  // 살짝 남쪽에서 비스듬히 → 북반구가 위로 보이며 입체감.
+  // 그리고 달 궤도면을 최소 ORBIT_VIEW 이상 위(또는 아래)에서 보게 → 궤도가 납작하지 않은 타원, 달이 지구 뒤로 숨지 않음
+  const tiltedDir = (v: THREE.Vector3, tilt = 0.18) => {
+    const d = v.clone().normalize().add(new THREE.Vector3(0, -tilt, 0)).normalize()
+    if (!orbitN) return d
+    const s = d.dot(orbitN)
+    const want = Math.sin(ORBIT_VIEW)
+    if (Math.abs(s) >= want) return d
+    const sign = s === 0 ? (v.dot(orbitN) >= 0 ? 1 : -1) : Math.sign(s)
+    // 법선 쪽 성분만 키워 최소 각도로 맞춤
+    const inPlane = d.clone().addScaledVector(orbitN, -s).normalize()
+    return inPlane.multiplyScalar(Math.cos(ORBIT_VIEW)).addScaledVector(orbitN, sign * want).normalize()
+  }
 
   useEffect(() => {
     if (first.current) {
@@ -781,7 +980,9 @@ function ViewOffset() {
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera
     const shift = size.width > 860 ? size.width * 0.07 : 0
-    if (shift) cam.setViewOffset(size.width, size.height, -shift, 0, size.width, size.height)
+    // 아래 타임라인 몫만큼 위로 — 궤도 고리 아래쪽(달)이 HUD에 가리지 않게
+    const up = size.height * 0.045
+    if (shift || up) cam.setViewOffset(size.width, size.height, -shift, up, size.width, size.height)
     else cam.clearViewOffset()
     cam.updateProjectionMatrix()
   }, [camera, size])
@@ -819,6 +1020,12 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
   const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
   const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
+  // 궤도면 법선(화면 좌표) — 첫 구도에서 궤도를 충분히 위/아래에서 보게 해 달이 지구 뒤로 숨지 않게
+  const orbitN = useMemo(() => {
+    const a = orbitPts[0]
+    const b = orbitPts[Math.floor(orbitPts.length / 4)]
+    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin0)
+  }, [orbitPts, spin0])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
   // 직하점도 고정된 지구 위에서 달·해 방향 그대로 (달이 도는 대로 따라감)
   const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
@@ -832,7 +1039,11 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
 
   return (
     <>
-      <Stars />
+      {/* 별·은하수는 달 궤도와 같은 관성 좌표 */}
+      <group rotation-y={spin0}>
+        <SkyField reducedMotion={reducedMotion} />
+      </group>
+      <Meteors reducedMotion={reducedMotion} />
       {/* 지구(고정): 시간을 돌려도 지구는 멈춰 있고 달만 고리를 따라 공전 */}
       <group>
         <Ocean sun={sun} onPick={onPick} />
@@ -850,10 +1061,10 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       <LabelTracker
         items={[
           { el: labels.pin, pos: pinN, surface: true },
-          { el: labels.moon, pos: moonPos },
+          { el: labels.moon, pos: moonPos, below: MOON_R * 1.05 },
         ]}
       />
-      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && <Ready onReady={onReady} />}
     </>
