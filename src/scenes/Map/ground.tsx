@@ -218,12 +218,13 @@ export function MoonSphere({ dir, body, sunDir, diamDeg, scaleRef, illumination,
     const px = (r / MOON_D / Math.tan((cam.fov / 2) * DEG)) * (size.height / 2)
     u.uDetail.value = THREE.MathUtils.smoothstep(px, 30, 140)
   })
+  // 달은 건물·나무(renderOrder 30~31) 위에 그린다 — 건물이 달을 가리지 않게 (깊이 테스트 없음)
   return (
     <>
-      <mesh ref={glow} material={mats.glow} renderOrder={-8} frustumCulled={false} raycast={() => null}>
+      <mesh ref={glow} material={mats.glow} renderOrder={33} frustumCulled={false} raycast={() => null}>
         <planeGeometry args={[2, 2]} />
       </mesh>
-      <mesh ref={sphere} material={mats.moon} matrixAutoUpdate={false} renderOrder={-7} frustumCulled={false} raycast={() => null}>
+      <mesh ref={sphere} material={mats.moon} matrixAutoUpdate={false} renderOrder={34} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[1, 96, 64]} />
       </mesh>
     </>
