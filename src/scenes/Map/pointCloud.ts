@@ -6,7 +6,7 @@
 import type { TileGeoms } from './useTiles'
 import { BANDS, AZ_STEPS, type HorizonProfile } from '../../data/terrain'
 
-export const PK = { wall: 0, roof: 1, ground: 2, road: 3, green: 4, water: 5, leaf: 6, trunk: 7, ridge: 8 } as const
+export const PK = { wall: 0, roof: 1, ground: 2, road: 3, green: 4, water: 5, leaf: 6, trunk: 7, ridge: 8, edge: 10 } as const
 
 export interface PointCloudData {
   position: Float32Array
@@ -14,6 +14,8 @@ export interface PointCloudData {
   /** [종류, 난수 0~1] */
   info: Float32Array
   count: number
+  /** 눈에서 가장 가까운 건물·나무까지 거리(m) — 셰이더가 '가장 가까운 겹'을 키우는 기준 */
+  nearest: number
 }
 
 const MAX = 900_000
@@ -40,6 +42,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
   // 면 밀도(점/m²): 가까이 촘촘 → 거리 제곱으로 성기게 (화면 밀도가 비슷하게)
   const dens = (d: number, base: number) => base * Math.min(1, Math.max(0.007, (60 / Math.max(d, 1)) ** 2))
   const dist = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z)
+  let nearest = Infinity
   const count = (area: number, d: number, base: number) => {
     const f = area * dens(d, base)
     return Math.floor(f) + (rnd() < f - Math.floor(f) ? 1 : 0)
@@ -66,6 +69,24 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         const wx = qx - ax, wy = qy - ay, wz = qz - az
         const area = 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx)
         const roof = nr[v * 3 + 1] > 0.5
+        nearest = Math.min(nearest, dist(ax, az), dist(bx, bz), dist(qx, qz))
+        // 윤곽: 세로 모서리(같은 x,z 두 꼭짓점)와 옥상 테두리(높이가 같은 위쪽 두 꼭짓점)에 점을 촘촘히 → 형태가 또렷
+        if (!roof) {
+          const vx = [ax, bx, qx], vy = [ay, by, qy], vz = [az, bz, qz], vt = [p[v * 3 + 1], p[v * 3 + 4], p[v * 3 + 7]]
+          for (let e0 = 0; e0 < 3; e0++) {
+            const e1 = (e0 + 1) % 3
+            const vertical = Math.abs(vx[e0] - vx[e1]) < 1e-3 && Math.abs(vz[e0] - vz[e1]) < 1e-3
+            const top = vt[e0] > 0.5 && vt[e1] > 0.5
+            if (!vertical && !top) continue
+            const len = Math.hypot(vx[e1] - vx[e0], vy[e1] - vy[e0], vz[e1] - vz[e0])
+            const per = 2.2 * Math.min(1, Math.max(0.05, 60 / Math.max(d, 1)))
+            const m = Math.floor(len * per) + (rnd() < len * per - Math.floor(len * per) ? 1 : 0)
+            for (let i = 0; i < m; i++) {
+              const t = rnd()
+              add(vx[e0] + (vx[e1] - vx[e0]) * t, vy[e0] + (vy[e1] - vy[e0]) * t, vz[e0] + (vz[e1] - vz[e0]) * t, nr[v * 3], nr[v * 3 + 1], nr[v * 3 + 2], PK.edge)
+            }
+          }
+        }
         const k = count(area, d, roof ? 0.5 : 1.1)
         for (let i = 0; i < k; i++) {
           let r1 = rnd(), r2 = rnd()
@@ -103,18 +124,42 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         const x = tr[i], z = tr[i + 1], sc = tr[i + 2], sd = tr[i + 3]
         const d = dist(x, z)
         if (d > 1500) continue
-        const m = Math.round(Math.max(5, Math.min(160, 160 * (40 / Math.max(d, 40)) ** 2)) * (0.8 + 0.4 * sd))
+        nearest = Math.min(nearest, d)
+        const m = Math.round(Math.max(8, Math.min(520, 520 * (35 / Math.max(d, 35)) ** 2)) * (0.8 + 0.4 * sd))
         const wide = 0.8 + 0.45 * ((sd * 7.13) % 1), tall = 0.85 + 0.35 * ((sd * 3.71) % 1)
         const cy = (2.4 + (5.7 - 2.4) * tall) * sc
+        const rot = sd * Math.PI * 2
+        // 수관 = 덩어리(로브) 6개: 가운데 위 하나 + 둘레 다섯 — 둥근 공이 아니라 뭉게뭉게한 실루엣
+        const lobe = (j: number): [number, number, number, number] => {
+          if (j === 0) return [0, cy + 0.9 * sc * tall, 0, 1.5 * sc]
+          const a = rot + (j / 5) * Math.PI * 2
+          const rr = 1.45 * sc * wide
+          return [Math.cos(a) * rr, cy + (((j * 0.37 + sd) % 1) - 0.4) * 1.3 * sc * tall, Math.sin(a) * rr, (1.2 + 0.4 * ((j * 0.61 + sd) % 1)) * sc]
+        }
         for (let j = 0; j < m; j++) {
-          // 껍질 쪽 + 위가 둥근 수관
-          const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, rr = Math.pow(rnd(), 0.35)
+          const [lx, ly, lz, lr] = lobe(Math.floor(rnd() * 6))
+          // 로브 껍질 쪽에 몰리게 (속이 빈 듯 · 윤곽이 또렷)
+          const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, rr = Math.pow(rnd(), 0.25)
           const q = Math.sqrt(1 - u * u)
           const nx = q * Math.cos(th), ny = u, nz = q * Math.sin(th)
-          add(x + nx * rr * 2.7 * sc * wide, cy + ny * rr * (ny < 0 ? 1.4 : 2.1) * sc * tall, z + nz * rr * 2.7 * sc * wide, nx, ny, nz, PK.leaf)
+          const px = lx + nx * rr * lr, py = ly + ny * rr * lr * 0.85, pz = lz + nz * rr * lr
+          const ox = px - 0, oy = py - cy, oz = pz - 0
+          const ol = Math.hypot(ox, oy, oz) || 1
+          add(x + px, py, z + pz, ox / ol, oy / ol, oz / ol, PK.leaf)
         }
-        const tk = d < 300 ? 14 : 4
-        for (let j = 0; j < tk; j++) add(x + (rnd() - 0.5) * 0.3 * sc, rnd() * 3.4 * sc, z + (rnd() - 0.5) * 0.3 * sc, 0, 0, 0, PK.trunk)
+        // 가지: 줄기 위에서 로브 쪽으로 뻗는 점선
+        if (d < 400) {
+          for (let j = 1; j < 6; j++) {
+            const [lx, ly, lz] = lobe(j)
+            const y0 = 2.6 * sc
+            for (let i = 0; i < 10; i++) {
+              const t = (i + rnd()) / 10
+              add(x + lx * t * 0.85, y0 + (ly - y0) * t * 0.85, z + lz * t * 0.85, 0, 0, 0, PK.trunk)
+            }
+          }
+        }
+        const tk = d < 300 ? 30 : 5
+        for (let j = 0; j < tk; j++) add(x + (rnd() - 0.5) * 0.35 * sc, rnd() * 3.0 * sc, z + (rnd() - 0.5) * 0.35 * sc, 0, 0, 0, PK.trunk)
       }
     }
   }
@@ -138,12 +183,14 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
           const az = ((i + rnd() - 0.5) / AZ_STEPS) * Math.PI * 2
           const D = d0 * Math.pow(d1 / d0, 0.3 + 0.7 * rnd())
           const top = Math.tan(ang) * D
-          const h = top - Math.pow(rnd(), 2.2) * (top + D * 0.03)
+          // 지평선 위로만 (아래로 내려가면 첫 겹 거리 600 m에 점 고리가 땅에 깔려 보임)
+          if (top < 1) continue
+          const h = top * (1 - Math.pow(rnd(), 2.2))
           add(eye.x + Math.sin(az) * D, eye.y + h, eye.z - Math.cos(az) * D, 0, 1, 0, PK.ridge)
         }
       }
     })
   }
 
-  return { position: pos.subarray(0, n * 3), normal: nrm.subarray(0, n * 3), info: inf.subarray(0, n * 2), count: n }
+  return { position: pos.subarray(0, n * 3), normal: nrm.subarray(0, n * 3), info: inf.subarray(0, n * 2), count: n, nearest: Number.isFinite(nearest) ? nearest : 300 }
 }

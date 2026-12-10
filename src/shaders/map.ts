@@ -1186,9 +1186,11 @@ export const pointCloudVert = /* glsl */ `
   uniform float uPx;    // 화면 높이(px) / (2·tan(fov/2)) — 거리 → 픽셀 환산
   uniform float uTime;
   uniform float uDpr;
+  uniform float uNearD; // 눈에서 가장 가까운 건물·나무 거리(m)
   varying float vKind;
   varying float vRand;
   varying float vDist;
+  varying float vNearK;
   varying vec3 vN;
   varying vec3 vWorld;
   varying float vSize;
@@ -1196,16 +1198,34 @@ export const pointCloudVert = /* glsl */ `
     vKind = aInfo.x;
     vRand = aInfo.y;
     vN = normal;
-    vec4 w = modelMatrix * vec4(position, 1.0);
+    vec3 p = position;
+    float r = vRand;
+    // 일렁임: 점마다 제 면을 따라 아주 조금 천천히 떠다님 (멈춰 있지 않게)
+    if (vKind < 1.5 || vKind > 9.5) {
+      float t = uTime * (0.35 + 0.3 * fract(r * 13.7));
+      p += vec3(sin(t + r * 40.0), sin(t * 1.3 + r * 23.0) * 0.6, cos(t * 0.8 + r * 31.0)) * 0.06;
+    }
+    // 잎: 바람에 살랑 (높을수록)
+    if (vKind > 5.5 && vKind < 6.5) {
+      float sway = smoothstep(2.0, 9.0, p.y);
+      p.x += sin(uTime * 0.9 + p.y * 0.4 + r * 6.0) * 0.12 * sway;
+      p.z += cos(uTime * 0.7 + p.x * 0.05 + r * 9.0) * 0.08 * sway;
+    }
+    vec4 w = modelMatrix * vec4(p, 1.0);
     vWorld = w.xyz;
     vec4 mv = viewMatrix * w;
     vDist = length(w.xyz - cameraPosition);
     gl_Position = projectionMatrix * mv;
-    // 강약: 실제 크기(벽 10cm·잎 14cm·땅 6cm·능선 30m)를 원근으로 → 가까울수록 크게. 100개 중 3개는 반짝이는 큰 점
-    float worldSize = vKind > 7.5 ? 12.0 : vKind > 5.5 ? 0.14 : (vKind > 1.5 && vKind < 5.5) ? 0.06 : 0.1;
-    float px = worldSize * uPx / max(-mv.z, 0.1);
+    // '가장 가까운 겹'을 15 m 앞에 있는 것처럼: 가까운 것이 멀어도 크고 밝게 (최대 6배)
+    float boost = clamp(uNearD / 15.0, 1.0, 6.0);
+    float rel = vDist / max(uNearD, 1.0);            // 1 = 가장 가까운 겹
+    vNearK = boost * exp(-(rel - 1.0) * 0.9);
+    vNearK = max(vNearK, 1.0);
+    bool isFlat = vKind > 1.5 && vKind < 5.5; // (flat은 GLSL 예약어)
+    float worldSize = vKind > 9.5 ? 0.12 : vKind > 7.5 ? 12.0 : vKind > 5.5 ? 0.13 : isFlat ? 0.06 : 0.1;
+    float px = worldSize * uPx / max(-mv.z, 0.1) * (isFlat || vKind > 7.5 ? 1.0 : vNearK);
     float sparkle = step(0.97, vRand);
-    float cap = (vKind > 1.5 && vKind < 5.5) ? 4.0 : 9.0;
+    float cap = isFlat ? 4.0 : 10.0;
     vSize = clamp(px, 1.6 * uDpr, cap * uDpr) * (0.6 + 0.8 * fract(vRand * 7.31)) * (1.0 + 1.4 * sparkle);
     gl_PointSize = vSize;
   }
@@ -1225,6 +1245,7 @@ export const pointCloudFrag = /* glsl */ `
   varying float vKind;
   varying float vRand;
   varying float vDist;
+  varying float vNearK;
   varying vec3 vN;
   varying vec3 vWorld;
   varying float vSize;
@@ -1237,7 +1258,8 @@ export const pointCloudFrag = /* glsl */ `
     float shape = mix(core, glow, smoothstep(3.0, 8.0, vSize / uDpr));
     if (shape < 0.02) discard;
     float kind = vKind;
-    float near = exp(-vDist / 380.0);
+    // 가까움: 실제 거리 + '가장 가까운 겹' 보정 (근처에 아무것도 없어도 가장 가까운 것은 밝게)
+    float near = max(exp(-vDist / 380.0), clamp((vNearK - 1.0) / 2.0, 0.0, 0.9));
     float mid = exp(-vDist / 1600.0);
     float hasN = step(0.5, length(vN));
     float moonF = max(dot(normalize(vN + 1e-4), uMoonDir), 0.0) * hasN;
@@ -1272,6 +1294,9 @@ export const pointCloudFrag = /* glsl */ `
     } else if (kind < 7.5) {                // 줄기
       col = mix(uDusk, uMoon, 0.4) * 0.7;
       b = 0.12 + 0.5 * near;
+    } else if (kind > 9.5) {                // 건물 윤곽(모서리·옥상 테): 또렷한 은빛
+      col = mix(uMoon, uHalo, moonF * 0.6);
+      b = 0.3 + 1.1 * near;
     } else {                                // 먼 산: 남보라 먼지
       col = mix(uCool, uInk2 * 4.0, 0.55);
       b = 0.025 + 0.05 * mid;   // 많은 점이 겹쳐 더해지므로 아주 옅게 (지평선이 하얀 띠가 되지 않게)
@@ -1279,10 +1304,21 @@ export const pointCloudFrag = /* glsl */ `
     // 반짝이 점은 더 밝게 + 천천히 깜빡
     float sparkle = step(0.97, vRand);
     b *= 1.0 + 1.6 * sparkle * (0.6 + 0.4 * sin(uTime * (1.2 + vRand * 2.0) + vRand * 80.0));
-    b *= 0.88 + 0.12 * sin(uTime * (1.5 + vRand * 2.0) + vRand * 60.0);
+    // ── 빛의 움직임 (점들이 멈춰 있지 않게)
+    // ① 숨쉬기: 점마다 다른 박자로 천천히 밝아졌다 어두워짐
+    b *= 0.62 + 0.38 * (0.5 + 0.5 * sin(uTime * (0.6 + vRand * 1.4) + vRand * 60.0));
+    // ② 스캔: 눈 자리에서 빛의 고리가 바깥으로 퍼져 나감 (약 20초마다, 라이다 훑기처럼)
+    float front = mod(uTime * 70.0, 1400.0);
+    float wave = exp(-(((vDist - front) / 28.0) * ((vDist - front) / 28.0))) + 0.5 * exp(-(((vDist - front + 40.0) / 70.0) * ((vDist - front + 40.0) / 70.0))) * step(vDist, front);
+    if (kind < 7.5 || kind > 9.5) b *= 1.0 + 1.2 * wave * (1.0 - smoothstep(900.0, 1400.0, front));
+    // ③ 차오르는 빛: 벽·윤곽·나무를 따라 빛의 띠가 천천히 위로 올라감
+    if (kind < 1.5 || kind > 9.5 || (kind > 5.5 && kind < 7.5)) {
+      float band = 0.5 + 0.5 * sin(vWorld.y * 0.12 - uTime * 0.9 + (vWorld.x + vWorld.z) * 0.004);
+      b *= 0.8 + 0.5 * pow(band, 6.0);
+    }
     // 먼 점이 지평선 몇 픽셀에 몰려 더해지면 하얀 선이 됨 → 눈높이(앙각 0) 근처의 먼 점은 덜 밝게
     float elev = abs(vWorld.y - cameraPosition.y) / max(vDist, 1.0);
-    b *= mix(1.0, smoothstep(0.0, 0.02, elev), smoothstep(150.0, 900.0, vDist));
+    b *= mix(1.0, smoothstep(0.0, 0.02, elev), smoothstep(60.0, 600.0, vDist));
     // 땅·길·녹지·물 점은 멀수록 빠르게 사라짐 — 먼 평면 점이 지평선 한 줄에 몰려 더해지면 하얀 선이 됨
     if (kind > 1.5 && kind < 5.5) b *= exp(-vDist / 500.0);
     // 발밑은 덜 밝게 (화면 아래가 하얗게 뭉치지 않게)
