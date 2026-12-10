@@ -816,7 +816,7 @@ export const orbitFrag = /* glsl */ `
     float behind = fract(uMoonT - vT);
     float ahead = fract(vT - uMoonT);
     float wake = exp(-behind * 5.5);           // 지나온 자국: 달 바로 뒤가 가장 밝고 반 바퀴쯤에서 사라짐
-    float lead = 0.35 * (1.0 - smoothstep(0.0, 0.5, ahead)) + 0.18;
+    float lead = 0.07 * (1.0 - smoothstep(0.0, 0.25, ahead)) + 0.025; // 갈 길은 거의 안 보이게 (연출: 지나온 길만 남김)
     float k = max(wake, lead);
     // 달 자리 바로 근처는 비움 (원반과 겹치지 않게)
     k *= smoothstep(0.004, 0.012, min(behind, ahead));

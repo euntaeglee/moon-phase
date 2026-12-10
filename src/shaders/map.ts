@@ -12,7 +12,8 @@ const FOG = /* glsl */ `
     float f = 1.0 - exp(-((uFogDensity * d) * (uFogDensity * d)));
     vec3 o = mix(col, uFogColor, clamp(f, 0.0, 1.0));
     // 안전망: 어떤 계산이든 NaN·Inf가 나오면 블룸이 화면 전체로 번져 하얗게 깜빡임 → 안개색으로
-    return (any(isnan(o)) || any(isinf(o))) ? uFogColor : min(o, vec3(64.0));
+    o = (any(isnan(o)) || any(isinf(o))) ? uFogColor : o;
+    return min(max(o, vec3(0.0)), vec3(16.0)); // isnan이 최적화로 빠지는 GPU도 있어 min/max로 한 번 더 (대부분 NaN → 0)
   }
 `
 
@@ -685,7 +686,8 @@ export const skyFrag = /* glsl */ `
     float h = max(d.y, 0.0);
     vec3 col = mix(uHorizon, uZenith, pow(h, 0.55));
     // 해 쪽 지평선이 따뜻하게 (박명일 때)
-    float toward = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), 0.0);
+    vec2 dh = d.xz / max(length(d.xz), 1e-4), sh2 = uSunDir.xz / max(length(uSunDir.xz), 1e-4); // 천정·해가 머리 위일 때 0벡터 정규화 방지
+    float toward = max(dot(dh, sh2), 0.0);
     float tw = smoothstep(-0.32, -0.02, uSunAlt) * smoothstep(0.25, -0.05, uSunAlt);
     col += uDusk * pow(toward, 6.0) * exp(-h * 9.0) * tw * 0.35;
     // 낮: 해 둘레 미 산란(넓은 흰 번짐) + 해 원반, 해 쪽 지평선 안개가 밝게
@@ -701,6 +703,7 @@ export const skyFrag = /* glsl */ `
     // 지평선 아래는 지평선 색에서 살짝 어둡게
     if (d.y < 0.0) col = uHorizon * 0.8;
     if (any(isnan(col)) || any(isinf(col))) col = uHorizon;
+    col = min(max(col, vec3(0.0)), vec3(16.0));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -1016,7 +1019,8 @@ export const treeVert = /* glsl */ `
     n.xz = r * n.xz;
     if (aPart > 0.5) {
       // 잎: 수관 중심 기준 구면 법선 위주
-      vec3 sph = normalize((p - ctr) * vec3(1.0, 1.25, 1.0));
+      vec3 sph = (p - ctr) * vec3(1.0, 1.25, 1.0);
+      sph = dot(sph, sph) > 1e-6 ? normalize(sph) : vec3(0.0, 1.0, 0.0); // 수관 중심과 겹친 꼭짓점: 0벡터 정규화 → NaN 방지
       n = normalize(mix(sph, n, 0.3));
     }
     vec4 w = modelMatrix * vec4(c.x + p.x * k, p.y * k, c.y + p.z * k, 1.0);

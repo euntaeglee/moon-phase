@@ -7,7 +7,7 @@
  *      건물이 안쪽부터 솟아오르고, 안개·별·FOV가 함께 바뀐다. 약 3.6초, 스킵 가능.
  */
 import { MapControls } from '@react-three/drei'
-import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, Vignette } from '@react-three/postprocessing'
+import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, SMAA, Vignette } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -1618,6 +1618,9 @@ function World(props: MapSceneProps) {
   )
 }
 
+/** ?fx=off — 후처리(블룸·SMAA·색 보정)를 끔 (실기기 문제 진단용) */
+const FX_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('fx') !== 'off'
+
 export default function MapScene(props: MapSceneProps) {
   const [dpr, monitor] = useAdaptiveDpr()
   return (
@@ -1631,8 +1634,10 @@ export default function MapScene(props: MapSceneProps) {
       {monitor}
       <World {...props} />
       {/* 블룸(달 헤일로·밝은 별) — 하늘을 올려다볼 때만 (지도에선 비용 아낌) */}
-      {(props.mode === 'ground' || props.mode === 'descent') && (
-        <EffectComposer multisampling={4} enableNormalPass={false}>
+      {(props.mode === 'ground' || props.mode === 'descent') && FX_ON && (
+        // MSAA(multisampling)는 끔 — 역방향 깊이 버퍼·블룸 밉맵과 겹쳐 실기기에서 흰 사각형 깜빡임 의심 → 후처리 SMAA로 계단 제거
+        <EffectComposer multisampling={0} enableNormalPass={false}>
+          <SMAA />
           <Bloom mipmapBlur luminanceThreshold={0.62} luminanceSmoothing={0.2} intensity={0.55} radius={0.7} />
           {/* 색 보정: 살짝 대비·채도를 올려 물 빠진 느낌 없애고, 가장자리를 어둡게 모아 시선을 가운데로 */}
           <BrightnessContrast brightness={-0.01} contrast={0.12} />
