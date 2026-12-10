@@ -1651,6 +1651,7 @@ function World(props: MapSceneProps) {
   const moonAz = useMemo(() => ((Math.atan2(sky.lookDir[0], -sky.lookDir[2]) * 180) / Math.PI + 360) % 360, [sky.lookDir])
   const sunAz = useMemo(() => ((Math.atan2(sky.sunDir[0], -sky.sunDir[2]) * 180) / Math.PI + 360) % 360, [sky.sunDir])
 
+  const hzDir = useMemo(() => new THREE.Vector3(), [])
   const hzRef = useRef<HorizonLabel[]>([])
   hzRef.current = hzLabels
   const labelItems = useMemo<ScreenLabel[]>(() => {
@@ -1679,8 +1680,11 @@ function World(props: MapSceneProps) {
         if (!l) return 0
         const a = (l.az * Math.PI) / 180
         const c = Math.cos(l.alt)
-        out.set(cam.position.x + Math.sin(a) * c * 3000, cam.position.y + Math.sin(l.alt) * 3000, cam.position.z - Math.cos(a) * c * 3000)
-        return groundK.current
+        hzDir.set(Math.sin(a) * c, Math.sin(l.alt), -Math.cos(a) * c)
+        out.copy(cam.position).addScaledVector(hzDir, 3000)
+        // 달 표식(과 그 아래 방위·고도 글자) 근처면 숨김 — 글자끼리 겹치지 않게
+        const near = hzDir.angleTo(target)
+        return groundK.current * THREE.MathUtils.smoothstep(near, 0.1, 0.16)
       },
     }))
     const ring = ground.ring.map((el, i) => ({
@@ -1697,7 +1701,7 @@ function World(props: MapSceneProps) {
       { el: labels.sun, update: (out) => (along(sunAz, 1.4, out), fadeLow() * 0.85) },
       ...compass,
     ]
-  }, [labels, ground, pin, moonAz, sunAz, sky.lookDir, shared])
+  }, [labels, ground, pin, moonAz, sunAz, sky.lookDir, shared, target, hzDir])
 
   return (
     <>

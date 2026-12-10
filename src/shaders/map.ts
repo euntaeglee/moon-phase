@@ -1166,7 +1166,8 @@ export const treeFrag = /* glsl */ `
         // 역광: 수관 가장자리(시선과 비스듬한 잎)만 가늘게 빛남
         float edgeL = pow(1.0 - abs(dot(n, v)), 3.0) * vLeaf.w;
         float back = pow(max(dot(-v, uSunDir), 0.0), 4.0) * edgeL;
-        sil += mix(uGrass * 0.5, uDusk, smoothstep(0.35, 0.05, uSunDir.y)) * back * 0.16 * uDay * (1.0 - silK(vTreeD));
+        // 역광 테는 하늘빛으로만 (노을색을 쓰면 흐린 날·모바일에서 붉은 얼룩처럼 보임)
+        sil += uFogColor * back * 0.14 * uDay * (1.0 - silK(vTreeD));
         sil += uHalo * max(dot(n, uMoonDir), 0.0) * uMoonLight * 0.03 * vLeaf.w * (1.0 - uDay);
       }
       col = mix(col, sil, ek);
