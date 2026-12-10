@@ -814,30 +814,30 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
   }, [])
 
   const k = ORBIT_R / MEAN_MOON_R
-  // 지구 고정 좌표(지역) 기준 해 방향 — 지구 셰이더는 지역 법선을 씀
-  const sunLocal = useMemo(() => v3(globeToThree(sky.sun)), [sky])
-  const sun = useMemo(() => fixV(sunLocal.clone()), [sunLocal, fix])
+  // 지구는 자전하지 않고 내 위치가 늘 정면 — 해·달·궤도만 관성 좌표(spin0 시점)로 그 둘레를 돈다.
+  // 지구 그룹이 회전하지 않으니 지구 셰이더(지역 법선)에도 화면 좌표 해 방향을 그대로 쓴다
+  const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
   const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
-  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
-  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
+  // 직하점도 고정된 지구 위에서 달·해 방향 그대로 (달이 도는 대로 따라감)
+  const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
+  const subSolar = useMemo(() => fixV(v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon))), [sky, fix])
   // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
   const moonBasis = useMemo(() => {
     const ax = moonAxesEcef(new Date(skyTime))
     const f = (v: Vec3) => fixV(v3(globeToThree(v)))
     return new THREE.Matrix4().makeBasis(f(ax.X), f(ax.P), f(ax.Y).negate())
   }, [skyTime, fix])
-  const pinW = useMemo(() => pinN.clone().applyAxisAngle(Y_AXIS, fix), [pinN, fix])
 
   return (
     <>
       <Stars />
-      {/* 지구(자전): 지구에 붙은 것은 모두 이 그룹 안 — 시간을 돌리면 지구가 돌고, 달은 고리를 따라 공전 */}
-      <group rotation-y={fix}>
-        <Ocean sun={sunLocal} onPick={onPick} rot={fix} />
-        {mask && <Land mask={mask} sun={sunLocal} />}
-        <Atmosphere sun={sunLocal} />
+      {/* 지구(고정): 시간을 돌려도 지구는 멈춰 있고 달만 고리를 따라 공전 */}
+      <group>
+        <Ocean sun={sun} onPick={onPick} />
+        {mask && <Land mask={mask} sun={sun} />}
+        <Atmosphere sun={sun} />
         <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
         <Pin normal={pinN} reducedMotion={reducedMotion} />
@@ -846,14 +846,14 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
         <Orbit points={orbitPts} />
       </group>
       <Moon pos={moonPos} sun={sun} basis={moonBasis} />
-      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinW} pinEl={labels.pin} rot={fix} />}
+      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
       <LabelTracker
         items={[
-          { el: labels.pin, pos: pinW, surface: true },
+          { el: labels.pin, pos: pinN, surface: true },
           { el: labels.moon, pos: moonPos },
         ]}
       />
-      <CameraRig target={pinN} rot={fix} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig target={pinN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && <Ready onReady={onReady} />}
     </>

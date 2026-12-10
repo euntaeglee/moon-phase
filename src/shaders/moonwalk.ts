@@ -111,7 +111,9 @@ export const sunFrag = /* glsl */ `
     // 가는 회절 줄무늬 4갈래
     vec2 a = abs(vUv);
     float spikes = (exp(-a.x / (uDisc * 0.08)) + exp(-a.y / (uDisc * 0.08))) * exp(-r / (uDisc * 7.0)) * 0.22;
-    float i = (disc * 3.0 + glow + spikes) * uVis;
+    // 평면 가장자리에서 광채·줄무늬를 0으로 — 안 그러면 사각형 경계가 보임
+    float edge = 1.0 - smoothstep(0.55, 1.0, r);
+    float i = (disc * 3.0 + (glow + spikes) * edge) * uVis;
     gl_FragColor = vec4(uColor * i, 1.0);
     #include <colorspace_fragment>
   }
