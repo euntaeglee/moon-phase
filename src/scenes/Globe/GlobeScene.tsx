@@ -73,7 +73,9 @@ export interface GlobeSceneProps {
   /** 지도로 들어가는 비행(in) / 지도에서 돌아오는 비행(out). id가 바뀔 때마다 시작 */
   flight?: GlobeFlight | null
   /** in 비행이 끝남 → 지도로 넘김 */
-  onFlightDone?: () => void
+  onFlightDone?: (kind: GlobeFlight['kind']) => void
+  /** 달을 눌렀을 때 */
+  onMoon?: () => void
   /** 최소 거리에서 계속 스크롤 → 화면 중심 지점으로 지도 진입 요청 */
   onDive?: (lat: number, lon: number) => void
   /** 표면 가까이(0~1: 최소 거리에서 더 민 정도) — HUD 안내용 */
@@ -87,7 +89,8 @@ export interface GlobeSceneProps {
 }
 
 export interface GlobeFlight {
-  kind: 'in' | 'out'
+  /** in: 지도로 내려감 · out: 지도에서 올라옴 · moon: 달로 날아감 · moonOut: 달에서 물러나 지구로 */
+  kind: 'in' | 'out' | 'moon' | 'moonOut'
   id: number
 }
 
@@ -442,7 +445,7 @@ const MOON_TEX_LG = 'assets/moon/lroc-4k.webp'
 const MOON_SLOPE = 'assets/moon/slope-4.webp'
 const SLOPE_K = 1.3285
 /** 달: 실제 지도 + 지형 + 몸체 축(동주기 자전·칭동)대로 돌림 → 공전하는 동안 늘 같은 면이 지구를 봄 */
-function Moon({ pos, sun, basis }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4 }) {
+function Moon({ pos, sun, basis, onClick }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4; onClick?: () => void }) {
   const uniforms = useMemo(
     () => ({
       uSun: { value: new THREE.Vector3() },
@@ -513,6 +516,19 @@ function Moon({ pos, sun, basis }: { pos: THREE.Vector3; sun: THREE.Vector3; bas
     <group position={pos}>
       <Glow position={new THREE.Vector3()} size={MOON_R * 16} color={TOKENS.halo} intensity={0.08 + 0.22 * lit} falloff={2.6} />
       <Glow position={new THREE.Vector3()} size={MOON_R * 5} color={TOKENS.halo} intensity={0.1 + 0.35 * lit} falloff={2.2} />
+      {/* 누르면 달로 날아감 — 작은 달도 누르기 쉽게 보이지 않는 큰 구로 받음 */}
+      <mesh
+        visible={false}
+        onClick={(e) => {
+          if (e.delta > 4 || !onClick) return
+          e.stopPropagation()
+          onClick()
+        }}
+        onPointerOver={() => onClick && (gl.domElement.style.cursor = 'pointer')}
+        onPointerOut={() => (gl.domElement.style.cursor = '')}
+      >
+        <sphereGeometry args={[MOON_R * 1.8, 16, 12]} />
+      </mesh>
       <mesh raycast={() => null} quaternion={q} renderOrder={3} material={mat}>
         <sphereGeometry args={[MOON_R, 128, 96]} />
       </mesh>
@@ -760,7 +776,9 @@ interface RigProps {
   orbitN?: THREE.Vector3
   reducedMotion?: boolean
   flight?: GlobeFlight | null
-  onFlightDone?: () => void
+  onFlightDone?: (kind: GlobeFlight['kind']) => void
+  /** 달 위치(화면 좌표) — 달 비행 목표 */
+  moonPos: THREE.Vector3
   onDive?: (lat: number, lon: number) => void
   onNear?: (near: boolean, push: number) => void
   /** 달 궤도 고리의 회전(−항성시, rad) — 카메라도 같이 돌려 고리·달은 우주에 고정, 지구가 자전해 보이게 */
@@ -776,14 +794,27 @@ interface Anim {
   dur: number
   ease: (t: number) => number
   done?: () => void
+  /** 달 비행: 직선 경로(지구를 비켜 감) + 바라보는 점(controls.target)도 함께 이동 */
+  lookFrom?: THREE.Vector3
+  lookTo?: THREE.Vector3
+  /** 매 프레임 목표 갱신 (움직이는 달을 따라감) */
+  track?: (a: Anim) => void
+  /** 시선을 늦게 돌림 (달에서 나올 때) */
+  lookLate?: boolean
 }
+
+/** 달 비행 끝에서 달 중심까지 거리 (달 반지름 배수) — 달이 화면을 거의 채움 */
+const MOON_NEAR = 2.1
+const easeInOutQuint = (t: number) => (t < 0.5 ? 16 * t ** 5 : 1 - (-2 * t + 2) ** 5 / 2)
 
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 /** 처음엔 천천히 → 표면으로 빨려 들어가듯 가속 (지도 진입 애니메이션이 감속을 이어받음) */
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight, onFlightDone, onDive, onNear, onOut, onFar }: RigProps) {
+function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight, onFlightDone, moonPos, onDive, onNear, onOut, onFar }: RigProps) {
+  const moonRef = useRef(moonPos)
+  moonRef.current = moonPos
   const controls = useRef<OrbitControlsImpl>(null)
   // 지구가 자전하므로 핀의 화면상 위치 = 지역 좌표를 자전각만큼 돌린 것 (리스너 클로저에서도 최신값을 쓰게 ref)
   const targetW = useRef(new THREE.Vector3())
@@ -833,11 +864,64 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
   // 위치 변경 효과 다음에 선언 → 같은 커밋이면 비행이 이긴다
   useEffect(() => {
     if (!flight) return
+    const c = controls.current
+    if (flight.kind === 'moon') {
+      // 달로: 지금 자리에서 달 쪽으로 곧게, 시선은 지구 중심 → 달로 먼저 돌아감. 끝에서 달이 화면을 채우면 달 걷기로
+      diving.current = true
+      const done = () => doneRef.current?.('moon')
+      const m = moonRef.current
+      if (c) c.minDistance = 0.01
+      const side = camera.position.clone().sub(m).normalize()
+      const to = m.clone().addScaledVector(side, MOON_R * MOON_NEAR)
+      if (reducedMotion) {
+        camera.position.copy(to)
+        c?.target.copy(m)
+        c?.update()
+        done()
+        return
+      }
+      anim.current = {
+        from: camera.position.clone(),
+        to,
+        t: 0,
+        dur: THREE.MathUtils.clamp(1.6 + camera.position.distanceTo(m) * 0.12, 1.9, 2.8),
+        ease: easeInOutQuint,
+        done,
+        lookFrom: (c?.target ?? new THREE.Vector3()).clone(),
+        lookTo: m.clone(),
+        track: (a) => {
+          const mm = moonRef.current
+          a.lookTo!.copy(mm)
+          a.to.copy(mm).addScaledVector(side, MOON_R * MOON_NEAR)
+        },
+      }
+      return
+    }
+    if (flight.kind === 'moonOut') {
+      // 달에서: 달 바로 앞에서 시작해 물러나며 시선이 지구로 — 처음 구도로
+      diving.current = false
+      const m = moonRef.current
+      const to = tiltedDir(target).multiplyScalar(startDist)
+      const side = to.clone().sub(m).normalize()
+      const from = m.clone().addScaledVector(side, MOON_R * MOON_NEAR)
+      if (reducedMotion || !c) {
+        camera.position.copy(to)
+        c?.target.set(0, 0, 0)
+        c?.update()
+        return
+      }
+      c.minDistance = 0.01 // 달 바로 앞 — 지구 기준 최소 거리 제한을 잠시 풂
+      camera.position.copy(from)
+      c.target.copy(m)
+      c.update()
+      anim.current = { from, to, t: 0, dur: 3.4, ease: easeInOutQuint, lookFrom: m.clone(), lookTo: new THREE.Vector3(), lookLate: true }
+      return
+    }
     if (flight.kind === 'in') {
       diving.current = true
       // 핀 바로 위로 (기울기 없이) 표면까지
       const to = target.clone().normalize().multiplyScalar(FLY_IN_DIST)
-      const done = () => doneRef.current?.()
+      const done = () => doneRef.current?.('in')
       if (reducedMotion) {
         camera.position.copy(to)
         controls.current?.update()
@@ -1050,6 +1134,24 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
     }
     a.t = Math.min(1, a.t + dt / a.dur)
     const e = a.ease(a.t)
+    if (a.lookTo) {
+      a.track?.(a)
+      // 직선 경로, 지구(반지름 1)를 뚫지 않게 바깥으로 밀어냄
+      const p = a.from.clone().lerp(a.to, e)
+      if (p.length() < 1.25) p.setLength(1.25)
+      camera.position.copy(p)
+      // 시선: 달로 갈 땐 먼저 달로 돌아가고, 나올 땐 달을 잠시 보며 물러난 뒤 천천히 지구로
+      const le = a.lookLate ? easeInOutCubic(THREE.MathUtils.clamp((a.t - 0.12) / 0.7, 0, 1)) : 1 - (1 - Math.min(1, a.t * 1.6)) ** 3
+      c.target.copy(a.lookFrom!).lerp(a.lookTo, le)
+      c.update()
+      if (a.t >= 1) {
+        anim.current = null
+        // 지구로 돌아왔으면 원래 제한 복구
+        if (a.lookTo.lengthSq() < 1e-9) c.minDistance = MIN_DIST
+        a.done?.()
+      }
+      return
+    }
     const len = THREE.MathUtils.lerp(a.from.length(), a.to.length(), e)
     const dir = a.from.clone().normalize()
     const q = new THREE.Quaternion().setFromUnitVectors(dir, a.to.clone().normalize())
@@ -1072,8 +1174,8 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       minDistance={MIN_DIST}
       maxDistance={MAX_DIST}
       onStart={() => {
-        // 지도 진입 비행 중엔 끊지 않음
-        if (anim.current && !anim.current.done) anim.current = null
+        // 지도 진입·달 비행 중엔 끊지 않음
+        if (anim.current && !anim.current.done && !anim.current.lookTo) anim.current = null
       }}
     />
   )
@@ -1105,7 +1207,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null
 }
 
-function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
+function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
   const { sky, orbit, spin, spin0, skyTime } = useSky(time)
   // ECEF(지금 자전) → 지구 고정 표시 좌표: Y축으로 (spin0 − spin) 회전
   const fix = spin0 - spin
@@ -1176,7 +1278,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
       <group rotation-y={spin0}>
         <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
-      <Moon pos={moonPos} sun={sun} basis={moonBasis} />
+      <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} />
       {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
       <LabelTracker
         items={[
@@ -1184,7 +1286,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
           { el: labels.moon, pos: moonPos, below: MOON_R * 1.05 },
         ]}
       />
-      <CameraRig target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && mapsSettled && <Ready onReady={onReady} />}
     </>

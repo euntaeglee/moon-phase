@@ -6,7 +6,7 @@ import { Component, type ReactNode, Suspense, lazy, useCallback, useEffect, useM
 import type { GlobeFlight } from '../scenes/Globe/GlobeScene'
 import { useT } from '../i18n'
 import { fmtInt } from '../i18n/format'
-import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
+import { type Stage, fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import type { Vec3 } from '../astro/moon'
 import { PLANETS, ecefToEcliptic } from '../astro/solar'
 import type { SolarFocus } from '../scenes/Solar/SolarScene'
@@ -51,11 +51,13 @@ interface GlobeStageProps {
   active?: boolean
   /** 지도에서 돌아올 때마다 바뀜 → 표면에서 멀어지는 비행 */
   returnId?: number
+  /** 어느 단계에서 돌아왔나 (달 걷기면 달에서 물러나는 비행) */
+  returnFrom?: Stage
   onEnter: () => void
   onReady?: () => void
 }
 
-export default function GlobeStage({ active = true, returnId = 0, onEnter, onReady }: GlobeStageProps) {
+export default function GlobeStage({ active = true, returnId = 0, returnFrom, onEnter, onReady }: GlobeStageProps) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -79,8 +81,21 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
   useEffect(() => {
     if (!returnId) return
     setDiving(false)
-    setFlight({ kind: 'out', id: ++flightId.current })
-  }, [returnId])
+    // 달 걷기에서 돌아오면 달 앞에서 물러나며 지구로
+    setFlight({ kind: returnFrom === 'lunar' ? 'moonOut' : 'out', id: ++flightId.current })
+  }, [returnId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 달로 날아가기 (달을 누르거나 상단 '달') — 끝나면 달 걷기
+  const toMoon = useCallback(() => {
+    if (!webgl) return useApp.getState().setStage('lunar')
+    setDiving(true)
+    setFlight({ kind: 'moon', id: ++flightId.current })
+  }, [webgl])
+  const moonTrip = useApp((s) => s.moonTrip)
+  useEffect(() => {
+    if (moonTrip && active) toMoon()
+  }, [moonTrip]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onFlightDone = useCallback((kind: GlobeFlight['kind']) => (kind === 'moon' ? useApp.getState().setStage('lunar') : onEnter()), [onEnter])
 
   // 위치가 정해지면 지도 타일을 미리 받아 둔다 (잠깐 머문 위치만)
   useEffect(() => {
@@ -167,7 +182,8 @@ export default function GlobeStage({ active = true, returnId = 0, onEnter, onRea
               flight={flight}
               onOut={onOut}
               onFar={onFar}
-              onFlightDone={onEnter}
+              onFlightDone={onFlightDone}
+              onMoon={toMoon}
               onDive={onDive}
               onNear={onNear}
               places={places}

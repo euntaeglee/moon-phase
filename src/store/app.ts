@@ -31,6 +31,8 @@ export interface AppState {
   science: string | null
   /** 사용자가 '이 기기에 위치 기억하기'를 켰는지 */
   remember: boolean
+  /** 지구본에서 달로 날아가기 요청 (값이 바뀔 때마다 한 번) */
+  moonTrip: number
 
   setPlace: (lat: number, lon: number, name?: string | null) => void
   /** 역지오코딩 결과 — 그 사이 위치가 바뀌었으면 무시 */
@@ -39,6 +41,8 @@ export interface AppState {
   tick: () => void
   setLang: (l: Lang) => void
   setStage: (s: Stage) => void
+  /** 달 걷기로: 지구본이 떠 있으면 카메라가 달까지 날아간 뒤, 아니면 바로 */
+  goMoon: () => void
   togglePanel: (open?: boolean) => void
   setScience: (key: string | null) => void
   setRemember: (on: boolean) => void
@@ -73,6 +77,8 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setLang: (lang) => set({ lang }),
   setStage: (stage) => set({ stage }),
+  moonTrip: 0,
+  goMoon: () => (get().stage === 'globe' ? set({ moonTrip: get().moonTrip + 1 }) : set({ stage: 'lunar' })),
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
   science: null,
   setScience: (science) => set({ science }),

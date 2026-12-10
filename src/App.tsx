@@ -78,11 +78,15 @@ export default function App() {
   // 단계 전환에 따라: 지도 진입 애니메이션 / 지구본 복귀 비행
   const [enterId, setEnterId] = useState(0)
   const [returnId, setReturnId] = useState(0)
+  const [returnFrom, setReturnFrom] = useState<Stage>('map')
   const [prev, setPrev] = useState<Stage>(stage)
   if (prev !== stage) {
     setPrev(stage)
     if (stage === 'map' && prev !== 'descent') setEnterId((n) => n + 1)
-    if (stage === 'globe' && prev !== 'intro') setReturnId((n) => n + 1)
+    if (stage === 'globe' && prev !== 'intro') {
+      setReturnFrom(prev)
+      setReturnId((n) => n + 1)
+    }
   }
   // 하늘(ground)도 지도와 같은 3D 세계에서 — WebGL이 없으면 2D 히어로로 폴백
   const [webgl] = useState(hasWebGL)
@@ -109,7 +113,7 @@ export default function App() {
   return (
     <div className={`app app-${stage === 'intro' ? after : stage}`}>
       <TopBar />
-      {globeMounted && <GlobeStage active={showGlobe} returnId={returnId} onEnter={toMap} onReady={onGlobeReady} />}
+      {globeMounted && <GlobeStage active={showGlobe} returnId={returnId} returnFrom={returnFrom} onEnter={toMap} onReady={onGlobeReady} />}
       {mapMounted && (
         <Suspense fallback={null}>
           <MapStage mode={mapMode} enterId={enterId} onDescend={toDescent} onExit={toGlobe} onUp={toMap} onLanded={onLanded} />

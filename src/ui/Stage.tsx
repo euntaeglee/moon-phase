@@ -152,7 +152,7 @@ export function StageNav() {
           <button
             aria-current={current === it.key ? 'step' : undefined}
             disabled={stage === 'intro' || stage === 'descent'}
-            onClick={() => current !== it.key && it.stage && setStage(it.stage)}
+            onClick={() => current !== it.key && it.stage && (it.stage === 'lunar' ? useApp.getState().goMoon() : setStage(it.stage))}
           >
             <i className="stage-nav-dot" aria-hidden />
             {it.label}
