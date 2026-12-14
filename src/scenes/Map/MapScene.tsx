@@ -880,8 +880,9 @@ function findEye(tiles: TileGeoms[], pin: THREE.Vector3): THREE.Vector3 {
     if (t.detail !== 'high' || !t.roads) continue
     const p = t.roads.attributes.position.array as Float32Array
     const r = t.roads.attributes.aRank.array as Float32Array
+    const brg = t.roads.attributes.aBridge?.array as Float32Array | undefined
     for (let i = 0; i < r.length; i += 3 * 3) {
-      if (r[i] < 0.3) continue
+      if (r[i] < 0.3 || (brg && brg[i] > 0.5)) continue // 다리 위(상판 아래 땅)에는 세우지 않음
       const x = (p[i * 2] + p[i * 2 + 2] + p[i * 2 + 4]) / 3
       const z = (p[i * 2 + 1] + p[i * 2 + 3] + p[i * 2 + 5]) / 3
       const dPin = Math.hypot(x - pin.x, z - pin.z)
@@ -1722,7 +1723,7 @@ function World(props: MapSceneProps) {
     for (const t of tiles)
       for (const l of t.labels) {
         const g = l.kind === 'landmark' ? groundAt(l.x, l.z) : null
-        const top = l.kind === 'peak' ? l.ele : g !== null ? g + 40 : null
+        const top = l.kind === 'peak' ? l.ele : g !== null ? g + (l.h ?? 40) : null
         if (top !== null && top !== undefined) cands.push({ x: l.x, z: l.z, name: l.name, nameEn: l.nameEn, kind: l.kind, top, rank: l.rank })
       }
     for (const m of LANDMARKS) {

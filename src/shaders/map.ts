@@ -1239,6 +1239,8 @@ export const pointCloudVert = /* glsl */ `
     float sparkle = step(0.97, vRand);
     float cap = isFlat ? 4.0 : 10.0;
     vSize = clamp(px, 1.6 * uDpr, cap * uDpr) * (0.6 + 0.8 * fract(vRand * 7.31)) * (1.0 + 1.4 * sparkle);
+    // 랜드마크 꼭대기 표시등: 거리와 상관없이 또렷한 빛망울
+    if (vKind > 12.5) vSize = 9.0 * uDpr;
     gl_PointSize = vSize;
   }
 `
@@ -1306,6 +1308,15 @@ export const pointCloudFrag = /* glsl */ `
     } else if (kind < 7.5) {                // 줄기
       col = mix(uDusk, uMoon, 0.4) * 0.7;
       b = 0.12 + 0.5 * near;
+    } else if (kind > 12.5) {               // 랜드마크 표시등: 노을빛, 천천히 숨쉬듯 깜빡 (멀어도 보임)
+      col = mix(uDusk, uHalo, 0.15);
+      b = 0.25 + 2.2 * pow(0.5 + 0.5 * sin(uTime * 1.8 + vRand * 6.0), 6.0);
+    } else if (kind > 11.5) {               // 랜드마크 윤곽: 따뜻한 금빛, 멀어도 또렷
+      col = mix(uHalo, uDusk, 0.18 + 0.2 * moonF);
+      b = 0.3 + 0.8 * near + 0.25 * mid;
+    } else if (kind > 10.5) {               // 랜드마크 면: 금빛이 은은히 도는 벽
+      col = mix(mix(uHalo, uDusk, 0.3), uMoon, moonF * 0.4);
+      b = (0.05 + 0.45 * near + 0.1 * mid) * (0.8 + 0.5 * moonF);
     } else if (kind > 9.5) {                // 건물 윤곽(모서리·옥상 테): 또렷한 은빛
       col = mix(uMoon, uHalo, moonF * 0.6);
       b = 0.3 + 1.1 * near;
@@ -1315,10 +1326,10 @@ export const pointCloudFrag = /* glsl */ `
     }
     // 반짝이 점은 더 밝게 + 천천히 깜빡
     float sparkle = step(0.97, vRand);
-    b *= 1.0 + 1.6 * sparkle * (0.6 + 0.4 * sin(uTime * (1.2 + vRand * 2.0) + vRand * 80.0));
+    if (kind < 12.5) b *= 1.0 + 1.6 * sparkle * (0.6 + 0.4 * sin(uTime * (1.2 + vRand * 2.0) + vRand * 80.0));
     // ── 빛의 움직임 (점들이 멈춰 있지 않게)
     // ① 숨쉬기: 점마다 다른 박자로 천천히 밝아졌다 어두워짐
-    b *= 0.62 + 0.38 * (0.5 + 0.5 * sin(uTime * (0.6 + vRand * 1.4) + vRand * 60.0));
+    if (kind < 12.5) b *= 0.62 + 0.38 * (0.5 + 0.5 * sin(uTime * (0.6 + vRand * 1.4) + vRand * 60.0));
     // ② 스캔: 눈 자리에서 빛의 고리가 바깥으로 퍼져 나감 — 고리 3개가 시차를 두고 이어져 늘 은은하게 흐름
     //    (한 번 번쩍이고 20초 비는 대신, 약한 고리 + 지나간 자리의 잔광이 끊이지 않게)
     float scan = 0.0;
@@ -1328,9 +1339,9 @@ export const pointCloudFrag = /* glsl */ `
       float tail = exp(-max(front - vDist, 0.0) / 110.0) * step(vDist, front);
       scan += (exp(-x * x) + 0.3 * tail) * (1.0 - smoothstep(650.0, 1200.0, front));
     }
-    if (kind < 7.5 || kind > 9.5) b *= 1.0 + 0.7 * scan;
+    if (kind < 7.5 || (kind > 9.5 && kind < 12.5)) b *= 1.0 + 0.7 * scan;
     // ③ 차오르는 빛: 벽·윤곽·나무를 따라 빛의 띠가 천천히 위로 올라감
-    if (kind < 1.5 || kind > 9.5 || (kind > 5.5 && kind < 7.5)) {
+    if (kind < 1.5 || (kind > 9.5 && kind < 12.5) || (kind > 5.5 && kind < 7.5)) {
       float band = 0.5 + 0.5 * sin(vWorld.y * 0.12 - uTime * 0.9 + (vWorld.x + vWorld.z) * 0.004);
       b *= 0.8 + 0.5 * pow(band, 6.0);
     }

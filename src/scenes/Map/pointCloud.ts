@@ -6,7 +6,11 @@
 import type { TileGeoms } from './useTiles'
 import { BANDS, AZ_STEPS, type HorizonProfile } from '../../data/terrain'
 
-export const PK = { wall: 0, roof: 1, ground: 2, road: 3, green: 4, water: 5, leaf: 6, trunk: 7, ridge: 8, edge: 10 } as const
+export const PK = { wall: 0, roof: 1, ground: 2, road: 3, green: 4, water: 5, leaf: 6, trunk: 7, ridge: 8, edge: 10, lmWall: 11, lmEdge: 12, beacon: 13 } as const
+
+/** 랜드마크는 상세 타일 끝까지(멀리서도 보이게), 일반 건물은 이 거리까지 */
+const BUILDING_FAR = 2600
+const LANDMARK_FAR = 3400
 
 export interface PointCloudData {
   position: Float32Array
@@ -58,11 +62,14 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
       const p = b.attributes.position.array as Float32Array
       const hg = b.attributes.aHeight.array as Float32Array
       const nr = b.attributes.normal.array as Float32Array
+      const mk = b.attributes.aMark?.array as Float32Array | undefined
       for (let v = 0; v + 2 < p.length / 3; v += 3) {
         const cx = (p[v * 3] + p[v * 3 + 3] + p[v * 3 + 6]) / 3
         const cz = (p[v * 3 + 2] + p[v * 3 + 5] + p[v * 3 + 8]) / 3
         const d = dist(cx, cz)
-        if (d > 2600) continue
+        // 랜드마크: 더 멀리까지 · 멀어도 덜 성기게(윤곽이 읽히게) · 따뜻한 빛 종류
+        const lm = !!mk && mk[v] > 0.5
+        if (d > (lm ? LANDMARK_FAR : BUILDING_FAR)) continue
         const Y = (k: number) => hg[k * 2] + (hg[k * 2 + 1] - hg[k * 2]) * p[k * 3 + 1]
         const ax = p[v * 3], ay = Y(v), az = p[v * 3 + 2]
         const bx = p[v * 3 + 3], by = Y(v + 1), bz = p[v * 3 + 5]
@@ -75,25 +82,99 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         // 윤곽: 세로 모서리(같은 x,z 두 꼭짓점)와 옥상 테두리(높이가 같은 위쪽 두 꼭짓점)에 점을 촘촘히 → 형태가 또렷
         if (!roof) {
           const vx = [ax, bx, qx], vy = [ay, by, qy], vz = [az, bz, qz], vt = [p[v * 3 + 1], p[v * 3 + 4], p[v * 3 + 7]]
+          // 곡면 외벽(바닥 변이 몇 m씩 잘게 나뉨)은 세로 모서리가 빽빽해 면처럼 뭉침 → 벽 폭에 비례해 줄임
+          const span = Math.max(Math.hypot(ax - bx, az - bz), Math.hypot(bx - qx, bz - qz), Math.hypot(qx - ax, qz - az))
+          const vk = Math.min(1, span / 8)
           for (let e0 = 0; e0 < 3; e0++) {
             const e1 = (e0 + 1) % 3
             const vertical = Math.abs(vx[e0] - vx[e1]) < 1e-3 && Math.abs(vz[e0] - vz[e1]) < 1e-3
             const top = vt[e0] > 0.5 && vt[e1] > 0.5
             if (!vertical && !top) continue
             const len = Math.hypot(vx[e1] - vx[e0], vy[e1] - vy[e0], vz[e1] - vz[e0])
-            const per = 2.2 * nearMul(d) * Math.min(1, Math.max(0.05, 60 / Math.max(d, 1)))
+            const per = (vertical ? vk : 1) * 2.2 * nearMul(d) * Math.min(1, Math.max(lm ? 0.22 : 0.05, 60 / Math.max(d, 1)))
             const m = Math.floor(len * per) + (rnd() < len * per - Math.floor(len * per) ? 1 : 0)
             for (let i = 0; i < m; i++) {
               const t = rnd()
-              add(vx[e0] + (vx[e1] - vx[e0]) * t, vy[e0] + (vy[e1] - vy[e0]) * t, vz[e0] + (vz[e1] - vz[e0]) * t, nr[v * 3], nr[v * 3 + 1], nr[v * 3 + 2], PK.edge)
+              add(vx[e0] + (vx[e1] - vx[e0]) * t, vy[e0] + (vy[e1] - vy[e0]) * t, vz[e0] + (vz[e1] - vz[e0]) * t, nr[v * 3], nr[v * 3 + 1], nr[v * 3 + 2], lm ? PK.lmEdge : PK.edge)
             }
           }
         }
-        const k = count(area, d, roof ? 0.5 : 1.1)
+        const k = lm ? count(area, d, roof ? 0.4 : 0.8) : count(area, d, roof ? 0.5 : 1.1)
         for (let i = 0; i < k; i++) {
           let r1 = rnd(), r2 = rnd()
           if (r1 + r2 > 1) (r1 = 1 - r1), (r2 = 1 - r2)
-          add(ax + ux * r1 + wx * r2, ay + uy * r1 + wy * r2, az + uz * r1 + wz * r2, nr[v * 3], nr[v * 3 + 1], nr[v * 3 + 2], roof ? PK.roof : PK.wall)
+          add(ax + ux * r1 + wx * r2, ay + uy * r1 + wy * r2, az + uz * r1 + wz * r2, nr[v * 3], nr[v * 3 + 1], nr[v * 3 + 2], lm ? PK.lmWall : roof ? PK.roof : PK.wall)
+        }
+      }
+    }
+    // ── 랜드마크 꼭대기 표시등 (항공 장애등처럼 천천히 깜빡)
+    const bc = t.beacons
+    if (bc) for (let i = 0; i + 2 < bc.length; i += 3) if (dist(bc[i], bc[i + 2]) <= LANDMARK_FAR) add(bc[i], bc[i + 1] + 1.5, bc[i + 2], 0, 0, 0, PK.beacon)
+    // ── 다리: 상판(길빛) + 상판 옆 거더(벽) + 난간·거더 밑선(윤곽) + 교각
+    const bs = t.bridges
+    if (bs) {
+      for (let i = 0; i + 6 < bs.length; i += 7) {
+        const ax = bs[i], ay = bs[i + 1], az = bs[i + 2], bx = bs[i + 3], by = bs[i + 4], bz = bs[i + 5], hw = bs[i + 6]
+        const d = dist((ax + bx) / 2, (az + bz) / 2)
+        if (d > BUILDING_FAR) continue
+        const len = Math.hypot(bx - ax, bz - az)
+        if (len < 1e-3) continue
+        nearest = Math.min(nearest, d)
+        const px = -(bz - az) / len, pz = (bx - ax) / len // 옆 방향
+        const G = Math.min(2.2, 0.8 + ay * 0.12) // 거더 깊이
+        // 상판 윗면
+        const kd = count(len * hw * 2, d, 0.45)
+        for (let j = 0; j < kd; j++) {
+          const u = rnd(), w = rnd() * 2 - 1
+          add(ax + (bx - ax) * u + px * hw * w, ay + (by - ay) * u + 0.05, az + (bz - az) * u + pz * hw * w, 0, 1, 0, PK.road)
+        }
+        for (const sg of [1, -1]) {
+          const ox = px * hw * sg, oz = pz * hw * sg
+          // 거더 옆면
+          const kg = count(len * G, d, 1.1)
+          for (let j = 0; j < kg; j++) {
+            const u = rnd()
+            add(ax + (bx - ax) * u + ox, ay + (by - ay) * u - G * rnd(), az + (bz - az) * u + oz, px * sg, 0, pz * sg, PK.wall)
+          }
+          // 난간 윗선 · 거더 밑선
+          const per = 2.0 * nearMul(d) * Math.min(1, Math.max(0.08, 60 / Math.max(d, 1)))
+          for (const dy of [1.1, -G]) {
+            const m = Math.floor(len * per) + (rnd() < (len * per) % 1 ? 1 : 0)
+            for (let j = 0; j < m; j++) {
+              const u = rnd()
+              add(ax + (bx - ax) * u + ox, ay + (by - ay) * u + dy, az + (bz - az) * u + oz, px * sg, 0, pz * sg, PK.edge)
+            }
+          }
+        }
+      }
+    }
+    const pr = t.piers
+    if (pr) {
+      for (let i = 0; i + 5 < pr.length; i += 6) {
+        const x = pr[i], z = pr[i + 1], top = pr[i + 2] - Math.min(2.2, 0.8 + pr[i + 2] * 0.12), hw = pr[i + 3] * 0.75, ux = pr[i + 4], uz = pr[i + 5]
+        const d = dist(x, z)
+        if (d > BUILDING_FAR || top < 1) continue
+        nearest = Math.min(nearest, d)
+        const px = -uz, pz = ux
+        const th = 1.4 // 교각 두께(진행 방향)의 절반
+        // 네 면: 진행 방향을 향한 넓은 면 2(옆으로 ±hw) + 좁은 면 2(진행 방향으로 ±th)
+        for (const [nx, nz, sx, sz, off, span] of [
+          [ux, uz, px, pz, th, hw],
+          [-ux, -uz, px, pz, th, hw],
+          [px, pz, ux, uz, hw, th],
+          [-px, -pz, ux, uz, hw, th],
+        ]) {
+          const k = count(span * 2 * top, d, 1.1)
+          for (let j = 0; j < k; j++) {
+            const w = (rnd() * 2 - 1) * span
+            add(x + nx * off + sx * w, rnd() * top, z + nz * off + sz * w, nx, 0, nz, PK.wall)
+          }
+        }
+        // 세로 모서리 네 줄
+        const per = 2.0 * nearMul(d) * Math.min(1, Math.max(0.08, 60 / Math.max(d, 1)))
+        for (const [a, c] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const m = Math.floor(top * per)
+          for (let j = 0; j < m; j++) add(x + ux * th * a + px * hw * c, rnd() * top, z + uz * th * a + pz * hw * c, px * c, 0, pz * c, PK.edge)
         }
       }
     }
@@ -101,7 +182,9 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
     const flatLayer = (g: typeof t.roads, kind: number, base: number) => {
       if (!g) return
       const p = g.attributes.position.array as Float32Array
+      const brg = g.attributes.aBridge?.array as Float32Array | undefined
       for (let v = 0; v + 2 < p.length / 2; v += 3) {
+        if (brg && brg[v] > 0.5 && t.bridges) continue // 다리는 상판으로 띄움
         const ax = p[v * 2], az = p[v * 2 + 1]
         const bx = p[v * 2 + 2], bz = p[v * 2 + 3]
         const qx = p[v * 2 + 4], qz = p[v * 2 + 5]

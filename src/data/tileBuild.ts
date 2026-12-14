@@ -9,7 +9,10 @@
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
 import earcut from 'earcut'
 import Pbf from 'pbf'
+import { type BridgeOut, bridgeDeck } from './bridge'
 import { DEFAULT_RENDER_HEIGHT, type Footprint, HeightGrid, estimateHeight, footprint } from './buildingHeight'
+import { LANDMARKS } from './landmarks'
+import { type LmAnchor, markLandmarks } from './landmarkMark'
 import { type Origin, type TileId, tileFracToLonLat, toLocal } from './tileMath'
 
 /** high = z14 전부(건물 포함) · mid = z13 골목 빼고 · low = z12 큰길만 */
@@ -25,6 +28,8 @@ export interface TileLabel {
   /** 해발고도(m) — 봉우리만 (명소는 null → 지형에서) */
   ele: number | null
   rank: number
+  /** 명소에 붙은 랜드마크 건물의 꼭대기 높이(m, 땅 기준) — 모르면 없음 */
+  h?: number
 }
 
 export interface TileMesh {
@@ -49,6 +54,16 @@ export interface TileMesh {
   /** 정점별 건물 중심 [x,z] (m) — 솟아오름 스태거·시야 비우기 */
   bCenter: Float32Array
   buildingCount: number
+  /** 건물 정점별 랜드마크 여부 (1 = 탑 본체 — 따뜻한 빛으로 강조) */
+  bMark: Float32Array
+  /** 랜드마크 꼭대기 표시등 [x, 높이, z] */
+  beacons: Float32Array
+  /** 다리 상판 조각 [ax, ay, az, bx, by, bz, 반폭] (상세 층만) */
+  bridges: Float32Array
+  /** 교각 [x, z, 상판 높이, 반폭, ux, uz] */
+  piers: Float32Array
+  /** 도로 정점별 1 = 다리 구간 (포인트 클라우드는 땅에 깔지 않고 상판으로 띄움) */
+  roadBridge: Float32Array
   /** 나무 [x, z, 크기, 시드] — 공원·숲 면에 흩뿌림 + 큰길 가로수 (상세 층만) */
   trees: Float32Array
 }
@@ -193,7 +208,7 @@ export function stroke(line: Pt[], w: number, rank: number, out: number[], ranks
 }
 
 /** 건물 압출: 벽(외곽·구멍 모두) + 지붕 */
-export function extrude(poly: Pt[][], minH: number, h: number, center: Pt, b: { pos: number[]; nrm: number[]; hgt: number[]; ctr: number[] }): void {
+export function extrude(poly: Pt[][], minH: number, h: number, center: Pt, b: { pos: number[]; nrm: number[]; hgt: number[]; ctr: number[] }, inner?: (a: Pt, b: Pt) => boolean): void {
   const push = (x: number, y: number, z: number, nx: number, nz: number, ny = 0) => {
     b.pos.push(x, y, z)
     b.nrm.push(nx, ny, nz)
@@ -208,6 +223,7 @@ export function extrude(poly: Pt[][], minH: number, h: number, center: Pt, b: { 
       const dz = bz - az
       const len = Math.hypot(dx, dz)
       if (len < 1e-6) continue
+      if (inner?.(ring[i], ring[i + 1])) continue
       // 바깥 법선: 링 방향과 무관하게 지붕 바깥쪽이 되도록 → 외곽(+) / 구멍(-) 와인딩을 로컬(z=남)으로 옮겨도 유지
       const nx = dz / len
       const nz = -dx / len
@@ -259,8 +275,12 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
   const roads: number[] = []
   const ranks: number[] = []
   const roadUV: number[] = []
+  const roadBridge: number[] = []
+  const br: BridgeOut = { seg: [], piers: [] }
   const b = { pos: [] as number[], nrm: [] as number[], hgt: [] as number[], ctr: [] as number[] }
   let buildingCount = 0
+  const bMark: number[] = []
+  const beacons: number[] = []
   const trees: number[] = []
   // 타일 경계(버퍼 제외) 안의 나무만 — 이웃 타일과 겹쳐 두 번 심지 않게
   const [l0, t0] = tileFracToLonLat(tile.x, tile.y, tile.z)
@@ -297,6 +317,7 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     if (f.type !== 2 || f.properties.brunnel === 'tunnel') return
     const w = f.properties.class === 'river' ? 14 : 4
     for (const line of featureRings(f, tile, origin)) stroke(line, w, -1, roads, ranks, roadUV)
+    while (roadBridge.length < ranks.length) roadBridge.push(0)
   })
 
   each('transportation', (f) => {
@@ -309,10 +330,21 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     if (f.properties.brunnel === 'tunnel') return
     const [w, rank] = spec
     const sp = STREET_TREES[cls]
-    for (const line of featureRings(f, tile, origin)) {
+    const isBridge = f.properties.brunnel === 'bridge'
+    // 잘린 끝 판정용 원본 타일 좌표 (경계 밖·경계 위 = 옆 타일로 이어짐)
+    const raw = isBridge && detail === 'high' ? f.loadGeometry() : null
+    const ext = f.extent
+    const atEdge = (q: { x: number; y: number }) => q.x <= 2 || q.y <= 2 || q.x >= ext - 2 || q.y >= ext - 2
+    featureRings(f, tile, origin).forEach((line, li) => {
+      const n0 = ranks.length
       stroke(line, w, rank, roads, ranks, roadUV)
-      if (detail === 'high' && sp && f.properties.brunnel !== 'bridge') streetTrees(line, w / 2 + 1.6, sp, trees, inTile)
-    }
+      for (let k = n0; k < ranks.length; k++) roadBridge.push(raw ? 1 : 0)
+      if (raw) {
+        const r = raw[li]
+        bridgeDeck(line, [atEdge(r[0]), atEdge(r[r.length - 1])], w / 2, br, inTile)
+      }
+      if (detail === 'high' && sp && !isBridge) streetTrees(line, w / 2 + 1.6, sp, trees, inTile)
+    })
   })
 
   // 지평선 이름표: 봉우리(이름·해발 있는 것) · 상세 타일의 이름난 명소(타워 등)
@@ -330,14 +362,19 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     const pt = pointOf(f)
     if (pt && inTile(pt[0], pt[1])) labels.push({ x: pt[0], z: pt[1], name, nameEn: p['name:en'] ? String(p['name:en']) : null, kind: 'peak', ele, rank: Number(p.rank ?? 9) })
   })
+  // 명소 점: 이름표 후보 + 랜드마크 건물 앵커 (이름난 구조물 목록도 앵커)
+  const pois: (TileLabel & { named: boolean })[] = []
   if (detail === 'high')
     each('poi', (f) => {
       const p = f.properties
-      if (p.class !== 'attraction' || p.subclass !== 'attraction' || Number(p.rank ?? 99) > 8) return
+      if (p.class !== 'attraction' && p.class !== 'monument') return
       const name = String(p['name:ko'] ?? p.name ?? '')
-      if (!/타워|tower|Tower|빌딩|전망|궁|성곽|탑/.test(name + ' ' + String(p['name:en'] ?? ''))) return
+      if (!name) return
       const pt = pointOf(f)
-      if (pt && inTile(pt[0], pt[1])) labels.push({ x: pt[0], z: pt[1], name, nameEn: p['name:en'] ? String(p['name:en']) : null, kind: 'landmark', ele: null, rank: Number(p.rank ?? 9) })
+      if (!pt) return
+      const rank = Number(p.rank ?? 99)
+      const named = p.class === 'attraction' && p.subclass === 'attraction' && rank <= 8 && /타워|tower|Tower|빌딩|전망|궁|성곽|탑/.test(name + ' ' + String(p['name:en'] ?? ''))
+      pois.push({ x: pt[0], z: pt[1], name, nameEn: p['name:en'] ? String(p['name:en']) : null, kind: 'landmark', ele: null, rank: Math.min(rank, 9), named })
     })
 
   if (detail === 'high') {
@@ -356,11 +393,51 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
       }
     })
     // 2차: 높이 없는 건물은 바닥 모양 + 주변 실제 높이로 추정 (buildingHeight.ts)
-    for (const it of items) {
-      const h = it.known ? it.h : estimateHeight(it.fp, grid.median(it.fp.cx, it.fp.cz))
-      extrude(it.p, it.minH, h, [it.fp.cx, it.fp.cz], b)
-      buildingCount++
+    // 랜드마크: 명소 점·이름난 구조물 근처 탑 본체 + 아주 높은 건물
+    const anchors: LmAnchor[] = pois.map((q) => ({ x: q.x, z: q.z }))
+    for (const m of LANDMARKS) {
+      const [x, z] = toLocal(m.lon, m.lat, origin)
+      if (x > Math.min(bx0, bx1) - 200 && x < Math.max(bx0, bx1) + 200 && z > Math.min(bz0, bz1) - 200 && z < Math.max(bz0, bz1) + 200) anchors.push({ x, z })
     }
+    const { mark, groups } = markLandmarks(items.map((it) => ({ cx: it.fp.cx, cz: it.fp.cz, h: it.h, known: it.known, area: it.fp.area })), anchors)
+    const hs = items.map((it) => (it.known ? it.h : estimateHeight(it.fp, grid.median(it.fp.cx, it.fp.cz))))
+    // 맞닿은 조각 사이 안쪽 벽 빼기 (롯데월드타워처럼 한 탑이 세로 조각 여럿 → 안쪽 벽이 겹겹이 빛나 기둥처럼 뭉침)
+    const ek = (a: Pt, c: Pt) => {
+      const k1 = `${Math.round(a[0] * 2)},${Math.round(a[1] * 2)}`, k2 = `${Math.round(c[0] * 2)},${Math.round(c[1] * 2)}`
+      return k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`
+    }
+    const edges = new Map<string, number[]>()
+    items.forEach((it, i) => {
+      if (!it.known) return
+      for (const ring of it.p) for (let k = 0; k + 1 < ring.length; k++) {
+        const key = ek(ring[k], ring[k + 1])
+        const l = edges.get(key)
+        if (l) l.push(i)
+        else edges.set(key, [i])
+      }
+    })
+    items.forEach((it, i) => {
+      const h = hs[i]
+      const v0 = b.hgt.length / 2
+      const inner = it.known ? (a: Pt, c: Pt) => (edges.get(ek(a, c)) ?? []).some((j) => j !== i && items[j].minH <= it.minH + 0.5 && hs[j] >= h - 0.5) : undefined
+      extrude(it.p, it.minH, h, [it.fp.cx, it.fp.cz], b, inner)
+      for (let k = v0; k < b.hgt.length / 2; k++) bMark.push(mark[i])
+      buildingCount++
+    })
+    for (const g of groups) {
+      if (inTile(g.x, g.z)) beacons.push(g.x, g.top, g.z)
+      // 탑에 붙은 명소 이름표는 실제 높이로 (이름 규칙에 안 맞아도 — 빅벤·에펠탑)
+      if (g.anchor >= 0 && g.anchor < pois.length && g.top >= 40) {
+        const q = pois[g.anchor]
+        q.named = true
+        q.h = g.top
+      }
+    }
+  }
+  for (const q of pois) {
+    if (!q.named || !inTile(q.x, q.z)) continue
+    const { named: _n, ...l } = q
+    labels.push(l)
   }
 
   return {
@@ -377,10 +454,15 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     bHeight: new Float32Array(b.hgt),
     bCenter: new Float32Array(b.ctr),
     buildingCount,
+    bMark: new Float32Array(bMark),
+    beacons: new Float32Array(beacons),
+    bridges: new Float32Array(br.seg),
+    piers: new Float32Array(br.piers),
+    roadBridge: new Float32Array(roadBridge),
     trees: new Float32Array(trees),
   }
 }
 
 export function transferables(m: TileMesh): ArrayBuffer[] {
-  return [m.water, m.green, m.greenKind, m.roads, m.roadUV, m.roadRank, m.bPos, m.bNormal, m.bHeight, m.bCenter, m.trees].map((a) => a.buffer as ArrayBuffer)
+  return [m.water, m.green, m.greenKind, m.roads, m.roadUV, m.roadRank, m.roadBridge, m.bPos, m.bNormal, m.bHeight, m.bCenter, m.bMark, m.beacons, m.bridges, m.piers, m.trees].map((a) => a.buffer as ArrayBuffer)
 }

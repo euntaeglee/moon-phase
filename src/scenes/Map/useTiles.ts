@@ -38,6 +38,10 @@ export interface TileGeoms {
   trees: THREE.InstancedBufferGeometry | null
   /** 지평선 이름표 후보 */
   labels: TileLabel[]
+  /** 랜드마크 꼭대기 [x, 높이, z] · 다리 상판 조각 · 교각 (tileBuild.ts 참고) */
+  beacons: Float32Array | null
+  bridges: Float32Array | null
+  piers: Float32Array | null
 }
 
 /**
@@ -159,6 +163,11 @@ function flat(arr: Float32Array, rank?: Float32Array, uv?: Float32Array): THREE.
   return g
 }
 
+function withBridge(g: THREE.BufferGeometry | null, flag?: Float32Array): THREE.BufferGeometry | null {
+  if (g && flag && flag.length === g.attributes.position.count) g.setAttribute('aBridge', new THREE.BufferAttribute(flag, 1))
+  return g
+}
+
 function toGeoms(m: TileMesh, detail: Level): TileGeoms {
   let buildings: THREE.BufferGeometry | null = null
   if (m.bPos.length) {
@@ -167,16 +176,20 @@ function toGeoms(m: TileMesh, detail: Level): TileGeoms {
     buildings.setAttribute('normal', new THREE.BufferAttribute(m.bNormal, 3))
     buildings.setAttribute('aHeight', new THREE.BufferAttribute(m.bHeight, 2))
     buildings.setAttribute('aCenter', new THREE.BufferAttribute(m.bCenter, 2))
+    if (m.bMark?.length) buildings.setAttribute('aMark', new THREE.BufferAttribute(m.bMark, 1))
   }
   return {
     key: `${m.key}|${detail}`,
     detail,
     water: flat(m.water),
     green: flat(m.green, m.greenKind),
-    roads: flat(m.roads, m.roadRank, m.roadUV),
+    roads: withBridge(flat(m.roads, m.roadRank, m.roadUV), m.roadBridge),
     buildings,
     trees: detail === 'high' && m.trees ? treeGeom(m.trees) : null,
     labels: m.labels ?? [],
+    beacons: m.beacons?.length ? m.beacons : null,
+    bridges: m.bridges?.length ? m.bridges : null,
+    piers: m.piers?.length ? m.piers : null,
   }
 }
 
