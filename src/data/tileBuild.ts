@@ -9,6 +9,7 @@
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
 import earcut from 'earcut'
 import Pbf from 'pbf'
+import { DEFAULT_RENDER_HEIGHT, type Footprint, HeightGrid, estimateHeight, footprint } from './buildingHeight'
 import { type Origin, type TileId, tileFracToLonLat, toLocal } from './tileMath'
 
 /** high = z14 전부(건물 포함) · mid = z13 골목 빼고 · low = z12 큰길만 */
@@ -340,17 +341,26 @@ export function buildTile(buf: ArrayBuffer, tile: TileId, origin: Origin, detail
     })
 
   if (detail === 'high') {
+    // 1차: 모으기 + 높이가 입력된 건물(기본값 5 m가 아닌 통건물)로 지역 높이 격자
+    const items: { p: Pt[][]; h: number; minH: number; fp: Footprint; known: boolean }[] = []
+    const grid = new HeightGrid()
     each('building', (f) => {
       if (f.type !== 3 || f.properties.hide_3d) return
-      const h = Math.max(3, Number(f.properties.render_height ?? 6))
+      const rh = Number(f.properties.render_height ?? DEFAULT_RENDER_HEIGHT)
       const minH = Math.max(0, Number(f.properties.render_min_height ?? 0))
+      const known = rh !== DEFAULT_RENDER_HEIGHT || minH > 0
       for (const p of featurePolys(f, tile, origin)) {
-        let cx = 0, cz = 0
-        for (const q of p[0]) { cx += q[0]; cz += q[1] }
-        extrude(p, minH, h, [cx / p[0].length, cz / p[0].length], b)
-        buildingCount++
+        const fp = footprint(p[0])
+        items.push({ p, h: Math.max(3, rh), minH, fp, known })
+        if (known && minH === 0 && rh >= 3) grid.add(fp.cx, fp.cz, rh)
       }
     })
+    // 2차: 높이 없는 건물은 바닥 모양 + 주변 실제 높이로 추정 (buildingHeight.ts)
+    for (const it of items) {
+      const h = it.known ? it.h : estimateHeight(it.fp, grid.median(it.fp.cx, it.fp.cz))
+      extrude(it.p, it.minH, h, [it.fp.cx, it.fp.cz], b)
+      buildingCount++
+    }
   }
 
   return {
