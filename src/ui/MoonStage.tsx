@@ -11,6 +11,8 @@ import type { MoonControls, MoonInfo } from '../scenes/Moon/MoonScene'
 import { useApp } from '../store/app'
 import { hasWebGL } from './GlobeStage'
 import TimeScrubber from './TimeScrubber'
+import { BeaconInner } from './Beacon'
+import { TexEarth, phaseSun } from './science/TexSphere'
 import { InPanel, usePanelSlot } from './panelSlot'
 
 const MoonScene = lazy(() => import('../scenes/Moon/MoonScene'))
@@ -56,22 +58,31 @@ export default function MoonStage() {
         <div className="map-fallback">{t.moonwalk.title}</div>
       )}
 
-      {/* 지구 표식: 화면 안이면 아래에 이름·위상, 밖이면 가장자리 화살표 (누르면 그쪽으로) */}
-      {es && earthUp && (
-        <button
-          className={`lunar-earth${es.on ? ' is-on' : ' is-off'}`}
-          style={
-            es.on
-              ? { left: `${(es.x * 0.5 + 0.5) * 100}%`, top: `calc(${(0.5 - es.y * 0.5) * 100}% + ${Math.round(es.rpx)}px)` }
-              : edgePos(es.angle)
-          }
-          onClick={() => controls.current?.lookAtEarth()}
-          aria-label={t.moonwalk.lookEarth}
-        >
-          {!es.on && <i style={{ transform: `rotate(${-es.angle}rad)` }} />}
+      {/* 지구 표식: 화면 안이면 아래에 이름·위상, 밖이면 달 방향 표시와 같은 빛나는 표식(실사 지구 + 고리 + 빛줄기 화살표) */}
+      {es && earthUp && es.on && (
+        <div className="lunar-earth is-on" style={{ left: `${(es.x * 0.5 + 0.5) * 100}%`, top: `calc(${(0.5 - es.y * 0.5) * 100}% + ${Math.round(es.rpx)}px)` }}>
           <span>
             {t.moonwalk.earth} · {t.moonwalk.earthPhase(Math.round(s!.earthIllum * 100))}
           </span>
+        </div>
+      )}
+      {es && earthUp && !es.on && (
+        <button
+          className="moon-arrow lunar-earth-arrow"
+          style={{ ...edgePos(es.angle), ['--a' as string]: `${(-es.angle).toFixed(3)}rad` }}
+          onClick={() => controls.current?.lookAtEarth()}
+          aria-label={t.moonwalk.lookEarth}
+          title={t.moonwalk.lookEarth}
+        >
+          <BeaconInner
+            icon={<TexEarth size={40} sun={phaseSun((Math.acos(1 - 2 * s!.earthIllum) * 180) / Math.PI)} />}
+            label={
+              <>
+                <b>{t.moonwalk.earth}</b>
+                <span className="moon-arrow-deg">{t.moonwalk.earthPhase(Math.round(s!.earthIllum * 100))}</span>
+              </>
+            }
+          />
         </button>
       )}
 
@@ -134,6 +145,7 @@ export default function MoonStage() {
 /** 화면 가장자리 위치 (각도: 화면 오른쪽 = 0, 위 = +) */
 function edgePos(a: number): CSSProperties {
   const c = Math.cos(a), s = Math.sin(a)
-  const k = 1 / Math.max(Math.abs(c) / 0.9, Math.abs(s) / 0.72)
+  // 표식(아이콘 56px + 화살표·라벨)이 잘리지 않게 가장자리에서 넉넉히 안쪽
+  const k = 1 / Math.max(Math.abs(c) / 0.74, Math.abs(s) / 0.56)
   return { left: `${(0.5 + c * k * 0.5) * 100}%`, top: `${(0.5 - s * k * 0.5) * 100}%` }
 }

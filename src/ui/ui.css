@@ -1019,13 +1019,13 @@ dl { margin: 0; }
   text-shadow: 0 1px 6px var(--ink-0); transition: opacity 0.3s var(--ease);
 }
 .lunar-earth.is-on { pointer-events: none; transform: translate(-50%, 12px); opacity: 0.85; }
-.lunar-earth.is-off span { padding: 5px 9px; border-radius: 999px; background: var(--ink-1-glass); border: 1px solid var(--line-strong); }
-.lunar-earth.is-off:hover span { border-color: var(--halo); }
-.lunar-earth i {
-  width: 0; height: 0; border-left: 9px solid var(--halo); border-top: 6px solid transparent; border-bottom: 6px solid transparent;
-  filter: drop-shadow(0 0 6px var(--halo-soft));
-}
-.fps-lock .lunar-earth.is-off { pointer-events: none; }
+/* 지구 표식은 푸른 대기빛 (달 표식은 호박빛) */
+.lunar-earth-arrow { color: var(--cool); }
+.lunar-earth-arrow .moon-arrow-moon { background: radial-gradient(circle, color-mix(in srgb, var(--cool) 26%, transparent) 0 34%, transparent 70%); filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cool) 40%, transparent)); }
+.lunar-earth-arrow .moon-arrow-pointer svg { filter: drop-shadow(0 0 6px var(--cool)); }
+.lunar-earth-arrow .moon-arrow-ring { border-color: var(--cool); }
+.lunar-earth-arrow .moon-arrow-deg { color: var(--cool); }
+.lunar-earth-arrow .tex-sphere { border-radius: 50%; }
 @media (max-width: 860px) {
   .lunar-card { left: 8px; right: 8px; width: auto; bottom: calc(120px + var(--safe-b)); padding: 10px 12px; gap: 8px; }
   .lunar-sub { display: none; }
