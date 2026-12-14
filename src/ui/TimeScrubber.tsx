@@ -210,8 +210,16 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
         </div>
       </div>
 
-      <button className="btn-ghost scrub-now" onClick={toNow} disabled={live}>
-        {t.scrub.now}
+      {/* 지금: 실시간이면 '살아 있는' 표시, 시간을 옮겼으면 눈에 띄는 돌아오기 버튼 */}
+      <button className={`scrub-now${live ? ' is-live' : ''}`} onClick={toNow} disabled={live} title={live ? t.time.live : undefined}>
+        {live ? (
+          <i className="scrub-now-dot" aria-hidden />
+        ) : (
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5M3 2.5v3h3" />
+          </svg>
+        )}
+        <span>{t.scrub.now}</span>
       </button>
       <button className="icon-btn scrub-btn scrub-share" onClick={share} aria-label={copied ? t.scrub.copied : t.scrub.share} title={copied ? t.scrub.copied : t.scrub.share}>
         <svg viewBox="0 0 16 16" aria-hidden>

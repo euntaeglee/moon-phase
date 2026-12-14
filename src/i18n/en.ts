@@ -100,7 +100,7 @@ const en: Dict = {
     coords: 'Coordinates',
   },
   science: { why: 'Why?', open: 'Moon science' },
-  stages: { globe: 'Globe', map: 'Map', sky: 'Sky', moon: 'Moon', nav: 'View' },
+  stages: { globe: 'Globe', globeSub: 'From space', map: 'Map', ground: 'Surface', groundSub: 'Where you stand', moon: 'Moon', moonSub: 'From the Moon', nav: 'Where to watch from' },
   globe: {
     place: 'Location',
     hint: 'Tap the globe to choose a place',
@@ -123,8 +123,6 @@ const en: Dict = {
     moonLabel: (km) => `Moon · ${km} km`,
     attribution: 'Place search © OpenStreetMap contributors · Photon · Nominatim',
     push: 'Keep scrolling to descend here',
-    pull: 'Keep zooming out for the solar system',
-    pullTouch: 'Keep pinching in for the solar system',
     pushTouch: 'Keep spreading to descend here',
     privacy: 'Your location is only used for place search and weather, never stored. ‘Remember’ saves it on this device only',
     remember: 'Remember this place on this device',
@@ -179,15 +177,6 @@ const en: Dict = {
     source: 'Weather by Open-Meteo (hourly forecast/observations for this place)',
     cloud: (p: number) => `${p}% cloud`,
     kinds: { clear: 'Clear', partly: 'Partly cloudy', cloudy: 'Mostly cloudy', overcast: 'Overcast', fog: 'Fog', drizzle: 'Drizzle', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' },
-  },
-  solar: {
-    title: 'Solar system',
-    hint: 'Drag to orbit · scroll to zoom · tap a planet name to fly there',
-    hintTouch: 'Drag to orbit · pinch to zoom · tap a planet name to fly there',
-    back: 'Back to Earth',
-    push: 'Keep zooming in to return to the globe',
-    note: 'Real positions and orbits · planets enlarged to be visible · move time to see them orbit',
-    names: { sun: 'Sun', mercury: 'Mercury', venus: 'Venus', earth: 'Earth', mars: 'Mars', jupiter: 'Jupiter', saturn: 'Saturn', uranus: 'Uranus', neptune: 'Neptune', moon: 'Moon' },
   },
   moonwalk: {
     title: 'Walk on the Moon',

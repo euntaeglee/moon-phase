@@ -608,6 +608,7 @@ function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: S
         uniforms: { uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uDusk: shared.uDusk, uSunDir: shared.uSunDir, uSunAlt: { value: 0 }, uCover: { value: 0 } },
         side: THREE.BackSide,
         depthWrite: false,
+        depthTest: false,
       }),
     [shared],
   )

@@ -732,7 +732,9 @@ export const skyVert = /* glsl */ `
   void main() {
     vDir = normalize(position);
     vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    gl_Position = p.xyww; // 항상 가장 먼 깊이
+    // 깊이는 클립 범위 한가운데(z=0.5w)에 두고 깊이 테스트는 끈다 — xyww(z=w)는 역방향 깊이 버퍼에서 클립 경계라
+    // 실제 GPU에선 일부 방향이 잘려 나가 하늘에 구멍(흰 배경)이 뚫림. 하늘은 renderOrder로 맨 먼저 그림
+    gl_Position = vec4(p.xy, p.w * 0.5, p.w);
   }
 `
 
@@ -965,7 +967,8 @@ export const cloudFrag = /* glsl */ `
     float a = dens * mix(0.72, 0.96, thick) * mix(0.55, 1.0, hz);
     // 달 원반 근처: 얇은 구름은 비쳐 보이게 (달을 보러 온 화면이니까)
     a *= 1.0 - 0.6 * smoothstep(0.9994, 0.99985, m) * (1.0 - 0.7 * thick);
-    gl_FragColor = vec4(col, a);
+    if (any(isnan(col)) || any(isinf(col)) || isnan(a)) discard; // 실기기 NaN → 블룸이 번지게 하지 않게
+    gl_FragColor = vec4(min(max(col, vec3(0.0)), vec3(4.0)), clamp(a, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `

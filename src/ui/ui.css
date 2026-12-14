@@ -58,7 +58,13 @@
   font: 400 20px/1 var(--font-display);
   letter-spacing: 0.32em;
 }
-.place { display: flex; align-items: baseline; gap: 12px; margin-right: auto; padding-left: 28px; border-left: 1px solid var(--line); }
+.topbar-left { display: flex; align-items: center; gap: 28px; min-width: 0; }
+.place { display: flex; align-items: baseline; gap: 12px; margin-right: auto; padding-left: 28px; border-left: 1px solid var(--line); min-width: 0; }
+@media (min-width: 861px) {
+  /* 가운데 칸에 보는 자리 전환을 정확히 가운데로 */
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding-top: 12px; padding-bottom: 12px; }
+  .topbar-right { justify-self: end; }
+}
 .place-name { font-size: 14px; }
 .coords, .clock-tz { font: 12px/1 var(--font-mono); color: var(--moon-dim); font-variant-numeric: tabular-nums; }
 .topbar-right { display: flex; align-items: center; gap: 24px; }
@@ -289,24 +295,35 @@ dl { margin: 0; }
 
 .credits { margin: 8px 0 0; font: 10.5px/1.5 var(--font-body); color: var(--moon-dim); opacity: 0.7; }
 
-/* ───────── 단계 표시 (브레드크럼) ───────── */
-.stage-nav { display: flex; align-items: center; }
-.stage-nav-item { display: flex; align-items: center; }
-.stage-nav-sep { width: 22px; height: 1px; background: var(--line-strong); margin: 0 4px; }
-.stage-nav button {
-  display: flex; align-items: center; gap: 7px;
-  border: 0; background: none; cursor: pointer; padding: 6px 6px;
-  font: 500 11px/1 var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase;
-  color: var(--moon-dim);
-  transition: color 0.2s var(--ease);
+/* ───────── 보는 자리 전환 (지구본 · 지표면 · 달) — 상단 가운데, 사이트의 축 ───────── */
+.stage-nav {
+  display: flex; align-items: center; gap: 4px; padding: 4px;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--ink-1-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
-:lang(ko) .stage-nav button { letter-spacing: 0.08em; font-family: var(--font-body); font-size: 12px; }
-.stage-nav button:hover:not(:disabled) { color: var(--moon); }
-.stage-nav button:disabled { cursor: default; opacity: 0.4; }
-.stage-nav button:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; border-radius: 4px; }
-.stage-nav-dot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid currentColor; }
-.stage-nav button[aria-current='step'] { color: var(--moon); }
-.stage-nav button[aria-current='step'] .stage-nav-dot { background: var(--halo); border-color: var(--halo); box-shadow: 0 0 8px var(--halo); }
+.stage-nav-btn {
+  display: flex; align-items: center; gap: 10px; padding: 7px 20px 7px 12px;
+  border: 1px solid transparent; border-radius: 999px; background: none; cursor: pointer;
+  color: var(--moon-dim); text-align: left; white-space: nowrap;
+  transition: color 0.25s var(--ease), background 0.25s var(--ease), border-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
+}
+.stage-nav-btn svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.stage-nav-btn svg .fill { fill: currentColor; stroke: none; opacity: 0.85; }
+.stage-nav-text { display: grid; gap: 3px; }
+.stage-nav-text b { font: 600 15px/1 var(--font-body); letter-spacing: 0.01em; color: var(--moon); opacity: 0.72; transition: opacity 0.25s var(--ease); }
+.stage-nav-text small { font: 10.5px/1 var(--font-body); color: var(--moon-dim); letter-spacing: 0.02em; }
+.stage-nav-btn:hover:not(:disabled) { color: var(--moon); background: var(--line); }
+.stage-nav-btn:hover:not(:disabled) b { opacity: 1; }
+.stage-nav-btn:disabled { cursor: default; opacity: 0.4; }
+.stage-nav-btn:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+.stage-nav-btn.is-on {
+  color: var(--halo); background: var(--halo-soft); border-color: var(--halo);
+  box-shadow: 0 0 24px var(--halo-soft), inset 0 0 14px var(--halo-soft);
+}
+.stage-nav-btn.is-on b { opacity: 1; }
+.stage-nav-btn.is-on small { color: var(--halo); opacity: 0.8; }
+.stage-nav-btn.is-on:not(:disabled) { cursor: default; }
+.stage-nav-btn.is-on.is-go { cursor: pointer; }
 
 /* ───────── GLOBE 단계 ───────── */
 .globe-stage {
@@ -474,7 +491,11 @@ dl { margin: 0; }
 @keyframes fade-in { from { opacity: 0; } }
 
 @media (max-width: 860px) {
-  .stage-nav { order: 3; width: 100%; justify-content: center; }
+  .stage-nav { order: 3; width: 100%; justify-content: stretch; }
+  .stage-nav-btn { flex: 1; justify-content: center; padding: 7px 10px; gap: 8px; }
+  .stage-nav-btn svg { width: 20px; height: 20px; }
+  .stage-nav-text b { font-size: 14px; }
+  .topbar-left { gap: 16px; }
   .globe-stage { grid-column: 1; grid-row: 2 / 4; }
   .globe-hint { top: 12px; left: 18px; }
   .globe-legend { display: none; }
@@ -496,7 +517,7 @@ dl { margin: 0; }
   background: var(--ink-0);
   transition: opacity 0.8s var(--ease), visibility 0s;
 }
-.map-canvas { position: absolute !important; inset: 0; touch-action: none; }
+.map-canvas { position: absolute !important; inset: 0; touch-action: none; background: var(--ink-0); } /* 하늘이 덜 그려져도 흰 바탕이 비치지 않게 */
 .map-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 40px; text-align: center; color: var(--moon-dim); font-size: 14px; }
 /* 지구본에서 내려올 때 대기권을 뚫고 들어오는 듯한 옅은 안개 */
 .map-stage::before {
@@ -707,8 +728,21 @@ dl { margin: 0; }
 .scrub-time { display: inline-flex; align-items: center; gap: 6px; font: 400 15px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--moon); }
 .scrub-time i { width: 5px; height: 5px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 8px var(--halo); animation: pulse 2s ease-in-out infinite; }
 .scrub-date { font: 10.5px/1 var(--font-body); color: var(--moon-dim); }
-.scrub-now { flex: none; padding: 7px 12px; font-size: 11px; white-space: nowrap; }
-.scrub-now:disabled { opacity: 0.3; cursor: default; }
+.scrub-now {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer;
+  padding: 8px 16px 8px 13px; border-radius: 999px; font: 600 13px/1 var(--font-body); letter-spacing: 0.02em;
+  border: 1px solid var(--halo); background: var(--halo); color: var(--ink-0);
+  box-shadow: 0 0 22px var(--halo-soft), 0 0 0 0 var(--halo-soft);
+  animation: now-call 2.4s ease-in-out infinite;
+  transition: box-shadow 0.25s var(--ease), transform 0.25s var(--ease);
+}
+.scrub-now svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.scrub-now:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 30px var(--halo-soft), 0 0 0 4px var(--halo-soft); }
+/* 실시간: 버튼이 아니라 '지금 보는 중' 표시 — 그래도 또렷하게 */
+.scrub-now.is-live { cursor: default; background: var(--halo-soft); color: var(--halo); box-shadow: 0 0 18px var(--halo-soft); animation: none; }
+.scrub-now-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 10px var(--halo); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes now-call { 0%, 100% { box-shadow: 0 0 22px var(--halo-soft), 0 0 0 0 var(--halo-soft); } 50% { box-shadow: 0 0 28px var(--halo-soft), 0 0 0 6px var(--halo-soft); } }
+@media (prefers-reduced-motion: reduce) { .scrub-now, .scrub-now-dot { animation: none; } }
 
 .scrub-track { position: relative; flex: 1; min-width: 120px; height: 32px; cursor: ew-resize; touch-action: none; outline: none; border-radius: 8px; }
 .scrub-track:focus-visible { box-shadow: 0 0 0 1px var(--halo); }
@@ -787,7 +821,10 @@ dl { margin: 0; }
 
 
 /* 상단 바 — 중간 폭(태블릿·작은 노트북)에서 줄바꿈 방지 */
-.place-name, .coords, .stage-nav button, .sci-open, .clock, .clock-date { white-space: nowrap; }
+.place-name, .coords, .sci-open, .clock, .clock-date { white-space: nowrap; }
+.place-name { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1240px) { .stage-nav-text small { display: none; } .stage-nav-btn { padding: 8px 16px 8px 10px; } }
+@media (max-width: 420px) { .stage-nav-btn svg { display: none; } }
 @media (min-width: 861px) and (max-width: 1280px) {
   .topbar { gap: 16px; padding: 18px 20px; }
   .place { padding-left: 16px; gap: 8px; }
@@ -853,39 +890,10 @@ dl { margin: 0; }
 @media (min-width: 861px) { .globe-near { margin-left: 3.5vw; } }
 .map-near { margin-left: 0 !important; transform: translate(-50%, 40px); }
 
-/* 지구본 → 태양계 */
-.globe-far { top: auto; bottom: calc(200px + var(--safe-b)); transform: translateX(-50%); }
-.solar-canvas { position: absolute !important; inset: 0; z-index: 2; touch-action: none; animation: fade-in 0.9s var(--ease) both; background: var(--ink-0); }
-.globe-stage-solar .globe-labels,
-.globe-stage-solar .globe-hint,
-.globe-stage-solar .globe-legend,
-.globe-stage-solar .globe-far,
-.globe-stage-solar .globe-near:not(.solar-near),
-.globe-stage-solar .picker { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.4s var(--ease), visibility 0s 0.4s; }
-.solar-hud { position: absolute; inset: 0; z-index: 3; pointer-events: none; animation: fade-in 0.8s 0.4s var(--ease) both; }
-.solar-labels { position: absolute; inset: 0; overflow: hidden; }
-.solar-label {
-  position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer;
-  display: flex; align-items: center; gap: 7px; padding: 0; margin: -4px 0 0 -4px;
-  background: none; border: 0; color: var(--moon-dim); font: 11px/1 var(--font-body); letter-spacing: 0.02em; white-space: nowrap;
-  transition: color 0.3s var(--ease);
-}
-.solar-label i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.6; flex: none; }
-.solar-label span { transform: translateY(-9px); text-shadow: 0 1px 6px var(--ink-0); }
-.solar-label:hover, .solar-label.is-focus, .solar-label-earth { color: var(--halo); }
-.solar-label-sun { color: var(--halo); }
-.solar-label-moon { pointer-events: none; }
-.solar-head { position: absolute; left: 28px; top: 24px; display: grid; gap: 8px; justify-items: start; pointer-events: auto; max-width: 320px; }
-.solar-head .eyebrow { margin: 0; }
-.solar-hint { margin: 0; font: 12px/1.5 var(--font-body); color: var(--moon-dim); }
-.solar-back { margin-top: 4px; }
-.solar-note { position: absolute; left: 28px; bottom: calc(190px + var(--safe-b)); margin: 0; font: 10.5px/1.4 var(--font-body); color: var(--moon-dim); opacity: 0.7; }
-.solar-near { transform: translate(-50%, 40px); margin-left: 0 !important; }
 
 /* 지구본 범례는 스크러버 위로 (스크러버가 넓게 쓰도록) */
 /* 지구본 범례 버튼은 오른쪽 위 구석, 아래로 펼침 */
 .globe-stage .globe-legend { top: 20px; bottom: auto; flex-direction: column-reverse; }
-.globe-stage-solar .scrub-globe { left: 28px; transition: left 0.5s var(--ease); }
 
 /* 위치 카드 → '오늘의 달' 패널 맨 위 (데스크톱) */
 .panel-slot:empty { display: none; }

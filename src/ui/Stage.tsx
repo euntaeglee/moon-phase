@@ -5,7 +5,7 @@
 import { compassIndex } from '../astro/events'
 import { DICTS, useT } from '../i18n'
 import { fmtClock, fmtFixed, fmtLongDate, fmtSignedDeg, fmtTzName } from '../i18n/format'
-import { placeDisplayName, useApp, type Stage } from '../store/app'
+import { placeDisplayName, useApp } from '../store/app'
 import { useMoonNow } from './hooks'
 import MoonGlyph from './MoonGlyph'
 
@@ -24,15 +24,17 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <div className="wordmark">
-        <MoonGlyph size={18} illumination={m.illumination} limbAngle={m.limbAngle} earthshine={0.12} />
-        <span>MOON</span>
-      </div>
-      <div className="place">
-        <span className="place-name">{placeDisplayName(place, t.location.default) ?? t.location.unnamed}</span>
-        <span className="coords">
-          {lat} {lon}
-        </span>
+      <div className="topbar-left">
+        <div className="wordmark">
+          <MoonGlyph size={18} illumination={m.illumination} limbAngle={m.limbAngle} earthshine={0.12} />
+          <span>MOON</span>
+        </div>
+        <div className="place">
+          <span className="place-name">{placeDisplayName(place, t.location.default) ?? t.location.unnamed}</span>
+          <span className="coords">
+            {lat} {lon}
+          </span>
+        </div>
       </div>
       <StageNav />
       <div className="topbar-right">
@@ -131,34 +133,60 @@ export function HorizonStrip() {
   )
 }
 
-/** 단계 표시(브레드크럼) — 지구 · 지도 · 하늘 */
+/** 보는 자리 전환 — 지구본(우주) · 지표면(내 자리) · 달(달 위). 지도는 지표면으로 가는 길이라 지표면에 묶음 */
+const NAV_ICONS = {
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.8 2.6 3.8 5.4 3.8 8.5s-1 5.9-3.8 8.5M12 3.5C9.2 6.1 8.2 8.9 8.2 12s1 5.9 3.8 8.5" />
+    </>
+  ),
+  ground: (
+    <>
+      <path d="M2.5 17.5h19" />
+      <path d="M4 17.5l4.5-5 3 3 3.5-4.5 5 6.5" />
+      <circle cx="17" cy="6.5" r="2.2" />
+    </>
+  ),
+  moon: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5a8.5 8.5 0 0 1 0 17a4.6 8.5 0 0 0 0-17z" className="fill" />
+    </>
+  ),
+}
+
 export function StageNav() {
   const t = useT()
   const stage = useApp((s) => s.stage)
   const setStage = useApp((s) => s.setStage)
-  const items: { key: string; label: string; stage: Stage | null }[] = [
-    { key: 'globe', label: t.stages.globe, stage: 'globe' },
-    { key: 'map', label: t.stages.map, stage: 'map' },
-    // 지도에서 '하늘'을 누르면 하강 연출로
-    { key: 'sky', label: t.stages.sky, stage: stage === 'map' ? 'descent' : 'ground' },
-    { key: 'moon', label: t.stages.moon, stage: 'lunar' },
+  type Key = keyof typeof NAV_ICONS
+  const items: { key: Key; label: string; sub: string; go: () => void }[] = [
+    { key: 'globe', label: t.stages.globe, sub: t.stages.globeSub, go: () => setStage('globe') },
+    // 지도에서 누르면 하강 연출로
+    { key: 'ground', label: t.stages.ground, sub: t.stages.groundSub, go: () => setStage(useApp.getState().stage === 'map' ? 'descent' : 'ground') },
+    { key: 'moon', label: t.stages.moon, sub: t.stages.moonSub, go: () => useApp.getState().goMoon() },
   ]
-  const current = stage === 'ground' || stage === 'descent' ? 'sky' : stage === 'map' ? 'map' : stage === 'lunar' ? 'moon' : 'globe'
+  const current: Key = stage === 'ground' || stage === 'descent' || stage === 'map' ? 'ground' : stage === 'lunar' ? 'moon' : 'globe'
+  const busy = stage === 'intro' || stage === 'descent'
   return (
     <nav className="stage-nav" aria-label={t.stages.nav}>
-      {items.map((it, i) => (
-        <span key={it.key} className="stage-nav-item">
-          {i > 0 && <i className="stage-nav-sep" aria-hidden />}
-          <button
-            aria-current={current === it.key ? 'step' : undefined}
-            disabled={stage === 'intro' || stage === 'descent'}
-            onClick={() => current !== it.key && it.stage && (it.stage === 'lunar' ? useApp.getState().goMoon() : setStage(it.stage))}
-          >
-            <i className="stage-nav-dot" aria-hidden />
-            {it.label}
+      {items.map((it) => {
+        const on = current === it.key
+        // 지도에 있을 땐 '지표면'을 눌러 내려갈 수 있게 (현재 표시는 하되 누를 수 있음)
+        const pressable = !busy && (!on || stage === 'map')
+        return (
+          <button key={it.key} className={`stage-nav-btn${on ? ' is-on' : ''}${on && pressable ? ' is-go' : ''}`} aria-current={on ? 'page' : undefined} disabled={!pressable && !on} onClick={() => pressable && it.go()}>
+            <svg viewBox="0 0 24 24" aria-hidden>
+              {NAV_ICONS[it.key]}
+            </svg>
+            <span className="stage-nav-text">
+              <b>{it.label}</b>
+              <small>{it.sub}</small>
+            </span>
           </button>
-        </span>
-      ))}
+        )
+      })}
     </nav>
   )
 }

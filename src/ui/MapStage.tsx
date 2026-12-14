@@ -345,24 +345,11 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
       {mode === 'ground' && (
         <div className="ground-hud">
           <div className="ground-nav">
-            <button className="ground-back" onClick={onExit}>
-              <svg viewBox="0 0 16 16" aria-hidden>
-                <circle cx="8" cy="8" r="6" />
-                <path d="M2 8h12M8 2c2 2 2.6 3.8 2.6 6S10 12 8 14M8 2C6 4 5.4 5.8 5.4 8S6 12 8 14" />
-              </svg>
-              <span>{t.ground.toGlobe}</span>
-            </button>
             <button className="ground-back" onClick={onUp}>
               <svg viewBox="0 0 16 16" aria-hidden>
                 <path d="M2 4.5l4-1.5 4 1.5 4-1.5v8.5l-4 1.5-4-1.5-4 1.5zM6 3v8.5M10 4.5V13" />
               </svg>
               <span>{t.ground.toMap}</span>
-            </button>
-            <button className="ground-back" onClick={() => useApp.getState().setStage('lunar')}>
-              <svg viewBox="0 0 16 16" aria-hidden>
-                <path d="M10.5 2.2A6 6 0 1 0 13.8 10 4.8 4.8 0 0 1 10.5 2.2z" />
-              </svg>
-              <span>{t.moonwalk.enter}</span>
             </button>
           </div>
           <p className="fps-unlock" aria-hidden>{t.ground.unlock}</p>
