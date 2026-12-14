@@ -1,8 +1,9 @@
 /**
- * 달의 과학 — 챕터별 인터랙티브 다이어그램 (SVG). 값은 모두 src/astro 결과.
- * 각 다이어그램은 '지금 상태'에서 시작하고, resetId가 바뀌면 다시 지금으로 돌아온다.
+ * 달의 과학 — 챕터별 다이어그램 (SVG). 값은 모두 src/astro 결과.
+ * 조작(드래그·슬라이더) 대신 '지금 상태'에서 시작해 스스로 천천히 반복 재생된다 (사용자 결정 2026-12-14).
+ * 아래 진행 막대는 지금 어디쯤인지 보여 주는 표시일 뿐 조작하지 않는다.
  */
-import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { brightLimbAngle, getMoonState, quartersBetween } from '../../astro/moon'
 import { SIDEREAL_MONTH, meanRiseDelay, moonEclipticLatitude, moonriseSeries, nextApsides, nextEclipses, librationTrack } from '../../astro/science'
 import { zonedParts } from '../../astro/time'
@@ -28,27 +29,45 @@ function nowElong(now: Date) {
   return getMoonState(now, { lat: 0, lon: 0 }).elongation
 }
 
-/** resetId가 바뀔 때마다 init()으로 되돌아가는 상태 */
-function useResettable<T>(init: () => T, resetId: number): [T, (v: T) => void] {
-  const [v, setV] = useState(init)
-  const first = useRef(true)
+const REDUCED = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * start에서 시작해 [min, max)를 period초에 한 바퀴씩 계속 도는 값 (약 30fps로 갱신).
+ * resetId가 바뀌면 다시 start부터. 움직임 줄이기 설정이면 start에 멈춤.
+ */
+function useLoop(start: number, min: number, max: number, period: number, resetId: number): number {
+  const [v, setV] = useState(start)
   useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
+    if (REDUCED) return setV(start)
+    let raf = 0
+    let last = 0
+    const t0 = performance.now()
+    const span = max - min
+    const step = (ts: number) => {
+      raf = requestAnimationFrame(step)
+      if (ts - last < 33) return
+      last = ts
+      const x = (start - min + ((ts - t0) / 1000 / period) * span) % span
+      setV(min + x)
     }
-    setV(init())
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetId])
-  return [v, setV]
+  }, [resetId, min, max, period])
+  return v
 }
 
-function Slider({ value, min, max, step, onChange, label, marks }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; marks?: { at: number; label: string }[] }) {
+/** 진행 표시 (조작 불가) — 지금 루프가 어디쯤인지 */
+function Progress({ value, min, max, marks }: { value: number; min: number; max: number; marks?: { at: number; label: string }[] }) {
+  const pct = ((value - min) / (max - min)) * 100
   return (
-    <div className="sd-slider">
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} />
+    <div className="sd-slider sd-progress" aria-hidden>
+      <div className="sd-track">
+        <i className="sd-fill" style={{ width: `${pct}%` }} />
+        <i className="sd-thumb" style={{ left: `${pct}%` }} />
+      </div>
       {marks && (
-        <div className="sd-marks" aria-hidden>
+        <div className="sd-marks">
           {marks.map((m) => (
             <span key={m.label} style={{ left: `${((m.at - min) / (max - min)) * 100}%` }}>
               {m.label}
@@ -62,32 +81,16 @@ function Slider({ value, min, max, step, onChange, label, marks }: { value: numb
 
 /* ───────── 1. 위상 ───────── */
 export function PhasesDiagram({ now, place, sci, resetId }: DiagramProps) {
-  const [e, setE] = useResettable(() => nowElong(now), resetId)
-  const svg = useRef<SVGSVGElement>(null)
-  const drag = useRef(false)
+  const e0 = useMemo(() => nowElong(now), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const e = useLoop(e0, 0, 360, 14, resetId)
   const cx = 150, cy = 150, R = 105
   // 위에서 본 궤도: 해는 왼쪽, 달은 반시계 방향. 삭(0°)이면 해 쪽(왼쪽)
   const th = (180 + e) * DEG
   const mx = cx + Math.cos(th) * R, my = cy - Math.sin(th) * R
-  const setFrom = (ev: PointerEvent<SVGSVGElement>) => {
-    const r = svg.current!.getBoundingClientRect()
-    const x = ((ev.clientX - r.left) / r.width) * 300 - cx
-    const y = -(((ev.clientY - r.top) / r.height) * 300 - cy)
-    setE(((Math.atan2(y, x) / DEG - 180 + 720) % 360))
-  }
   const k = illumOf(e)
   return (
     <div className="sd sd-two">
-      <svg
-        ref={svg}
-        viewBox="0 0 300 300"
-        className="sd-svg sd-grab"
-        onPointerDown={(ev) => ((drag.current = true), ev.currentTarget.setPointerCapture(ev.pointerId), setFrom(ev))}
-        onPointerMove={(ev) => drag.current && setFrom(ev)}
-        onPointerUp={() => (drag.current = false)}
-        role="img"
-        aria-label={sci.chapters.phases.hint}
-      >
+      <svg viewBox="0 0 300 300" className="sd-svg" role="img" aria-label={sci.chapters.phases.hint}>
         {[-60, -30, 0, 30, 60].map((y) => (
           <line key={y} x1={2} x2={26} y1={cy + y} y2={cy + y} className="sd-sunray" />
         ))}
@@ -116,7 +119,7 @@ export function PhasesDiagram({ now, place, sci, resetId }: DiagramProps) {
 export function MonthsDiagram({ now, sci, resetId }: DiagramProps) {
   const c = sci.chapters.months
   const ageNow = useMemo(() => (nowElong(now) / 360) * SYNODIC, [now])
-  const [d, setD] = useResettable(() => ageNow, resetId)
+  const d = useLoop(ageNow, 0, 30, 12, resetId)
   // 해 중심 큰 원호 위의 지구 (30일 ≈ 29.6°) — 비율은 실제 그대로
   const sx = 40, sy = 260, R = 360
   const a0 = -62 * DEG
@@ -147,7 +150,7 @@ export function MonthsDiagram({ now, sci, resetId }: DiagramProps) {
           <span>{c.day(d.toFixed(1))}</span>
         </p>
       </div>
-      <Slider value={d} min={0} max={30} step={0.05} onChange={setD} label={c.hint} marks={[{ at: SIDEREAL_MONTH, label: '27.3' }, { at: SYNODIC, label: '29.5' }]} />
+      <Progress value={d} min={0} max={30} marks={[{ at: SIDEREAL_MONTH, label: '27.3' }, { at: SYNODIC, label: '29.5' }]} />
       <ul className="sd-legend">
         <li className="is-star">{c.sidereal}</li>
         <li className="is-sun">{c.synodic}</li>
@@ -212,7 +215,8 @@ export function RiseLaterDiagram({ now, place, lang, sci }: DiagramProps) {
 /* ───────── 4. 위상과 뜨는 시간 ───────── */
 export function PhaseRiseDiagram({ now, sci, resetId }: DiagramProps) {
   const c = sci.chapters.phaseRise
-  const [e, setE] = useResettable(() => nowElong(now), resetId)
+  const e0 = useMemo(() => nowElong(now), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const e = useLoop(e0, 0, 360, 14, resetId)
   const cx = 150, cy = 150, R = 110
   // 24시간 원: 위 = 정오, 아래 = 자정, 시계 방향
   const at = (h: number, r = R) => {
@@ -267,7 +271,7 @@ export function PhaseRiseDiagram({ now, sci, resetId }: DiagramProps) {
           </small>
         </p>
       </div>
-      <Slider value={e} min={0} max={359} step={1} onChange={setE} label={c.hint} marks={[{ at: 0, label: '●' }, { at: 90, label: '◐' }, { at: 180, label: '○' }, { at: 270, label: '◑' }]} />
+      <Progress value={e} min={0} max={360} marks={[{ at: 0, label: '●' }, { at: 90, label: '◐' }, { at: 180, label: '○' }, { at: 270, label: '◑' }]} />
     </div>
   )
 }
@@ -325,7 +329,8 @@ const CITIES = [
 export function HemispheresDiagram({ now, sci, resetId }: DiagramProps) {
   const c = sci.chapters.hemispheres
   // 삭 무렵엔 셋 다 보이지 않으니, 날짜를 넘겨 볼 수 있게 (0 = 지금)
-  const [days, setDays] = useResettable(() => 0, resetId)
+  const dayF = useLoop(0, 0, 29.5, 12, resetId)
+  const days = Math.floor(dayF * 4) / 4 // 6시간 단위로 (매 프레임 계산 줄이기)
   const items = useMemo(
     () =>
       CITIES.map((city) => {
@@ -350,8 +355,8 @@ export function HemispheresDiagram({ now, sci, resetId }: DiagramProps) {
           </figure>
         ))}
       </div>
-      <p className="sd-caption">{c.later(days)}</p>
-      <Slider value={days} min={0} max={29} step={1} onChange={setDays} label={c.hint} />
+      <p className="sd-caption">{c.later(Math.floor(days))}</p>
+      <Progress value={dayF} min={0} max={29.5} />
     </div>
   )
 }
@@ -359,7 +364,8 @@ export function HemispheresDiagram({ now, sci, resetId }: DiagramProps) {
 /* ───────── 7. 지구조 ───────── */
 export function EarthshineDiagram({ now, sci, resetId }: DiagramProps) {
   const c = sci.chapters.earthshine
-  const [e, setE] = useResettable(() => nowElong(now), resetId)
+  const e0 = useMemo(() => nowElong(now), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const e = useLoop(e0, 0, 360, 14, resetId)
   const k = illumOf(e)
   const earthK = 1 - k
   return (
@@ -377,7 +383,7 @@ export function EarthshineDiagram({ now, sci, resetId }: DiagramProps) {
           </figcaption>
         </figure>
       </div>
-      <Slider value={e} min={0} max={359} step={1} onChange={setE} label={c.hint} />
+      <Progress value={e} min={0} max={360} />
     </div>
   )
 }
@@ -473,11 +479,13 @@ export function EclipsesDiagram({ now, lang, place, sci }: DiagramProps) {
 /* ───────── 10. 달 착시 ───────── */
 export function IllusionDiagram({ sci, resetId }: DiagramProps) {
   const c = sci.chapters.illusion
-  const [measure, setMeasure] = useResettable(() => false, resetId)
+  // 재 보기 표시가 스스로 켜졌다 꺼짐 (두 달이 같은 크기임을 번갈아 보여 줌)
+  const tick = useLoop(0, 0, 2, 6, resetId)
+  const measure = tick >= 1
   const r = 17
   return (
     <div className="sd">
-      <button className={`sd-illusion${measure ? ' is-measure' : ''}`} onClick={() => setMeasure(!measure)} aria-pressed={measure}>
+      <div className={`sd-illusion${measure ? ' is-measure' : ''}`}>
         <svg viewBox="0 0 420 240" className="sd-svg" aria-hidden>
           <rect x={0} y={0} width={420} height={240} className="sd-sky" />
           <circle cx={300} cy={60} r={r * 2.4} className="sd-moon-glow" />
@@ -495,7 +503,7 @@ export function IllusionDiagram({ sci, resetId }: DiagramProps) {
           )}
         </svg>
         <span className="sd-illusion-cta">{c.measure}</span>
-      </button>
+      </div>
     </div>
   )
 }

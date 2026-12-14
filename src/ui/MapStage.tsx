@@ -151,7 +151,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const arrowDegRef = useRef<HTMLSpanElement>(null)
   const fovRef = useRef<HTMLSpanElement>(null)
   const ground = useMemo(() => ({ ring: ringRefs, hz: hzRefs, marker: markerRef, arrow: arrowRef, arrowDeg: arrowDegRef }), [ringRefs, hzRefs])
-  const [emphasis, setEmphasis] = useState(true)
   const [lookId, setLookId] = useState(0)
   const [interacted, setInteracted] = useState(false)
   const onInteract = useCallback(() => setInteracted(true), [])
@@ -203,7 +202,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               altitudeRef={altRef}
               ground={ground}
               fovRef={fovRef}
-              moonScale={emphasis ? MOON_EMPHASIS : 1}
+              moonScale={MOON_EMPHASIS}
               lookId={lookId}
               onInteract={onInteract}
               onPick={onPick}
@@ -352,14 +351,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
           <TimeScrubber />
           <div className="ground-controls">
-            <div className="seg" role="group" aria-label={t.ground.sizeLabel} title={t.ground.emphasisNote}>
-              <button aria-pressed={emphasis} onClick={() => setEmphasis(true)}>
-                {t.ground.emphasis}
-              </button>
-              <button aria-pressed={!emphasis} onClick={() => setEmphasis(false)}>
-                {t.ground.realSize}
-              </button>
-            </div>
             {weather && (
               <p className="ground-wx" title={t.weather.source}>
                 <span className="eyebrow">{t.weather.label}</span>

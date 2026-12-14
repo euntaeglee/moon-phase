@@ -3,7 +3,7 @@
  * 각 챕터 = 제목 · 리드 · 인터랙티브 다이어그램(지금 상태에서 시작) · 본문.
  * Esc / 닫기, ←/→ 챕터 이동, '지금 상태로' = 다이어그램 초기화.
  */
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react'
 import { en } from '../../content/science/en'
 import { ko } from '../../content/science/ko'
 import { useApp } from '../../store/app'
@@ -27,7 +27,7 @@ export default function Science() {
   const idx = CHAPTERS.indexOf(key)
   const c = sci.chapters[key]
   const Diagram = DIAGRAMS[key]
-  const [resetId, setResetId] = useState(0)
+  const resetId = 0 // 다이어그램은 스스로 반복 재생 — 되돌리기 버튼 없음
 
   const root = useRef<HTMLDivElement>(null)
   const article = useRef<HTMLElement>(null)
@@ -68,12 +68,6 @@ export default function Science() {
             {sci.title}
           </p>
           <div className="sci-head-actions">
-            <button className="btn-ghost sci-reset" onClick={() => setResetId((n) => n + 1)}>
-              <svg viewBox="0 0 16 16" aria-hidden>
-                <path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5" />
-              </svg>
-              {sci.toNow}
-            </button>
             <button className="icon-btn sci-close" onClick={close} aria-label={sci.close}>
               <svg viewBox="0 0 16 16" aria-hidden>
                 <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />

@@ -15,7 +15,7 @@ import InfoPanel from './ui/InfoPanel'
 import Intro from './ui/Intro'
 import type { MapMode } from './scenes/Map/MapScene'
 import { hasWebGL } from './ui/GlobeStage'
-import { Hero, HorizonStrip, TopBar } from './ui/Stage'
+import { Hero, HorizonStrip, StageNav, TopBar } from './ui/Stage'
 import './ui/ui.css'
 
 const MapStage = lazy(() => import('./ui/MapStage'))
@@ -130,6 +130,12 @@ export default function App() {
           <Hero />
           <HorizonStrip />
         </>
+      )}
+      {/* 하단 독: 보는 자리 전환 (타임라인은 각 단계가 독 바로 위에 둠) */}
+      {stage !== 'intro' && (
+        <div className="dock">
+          <StageNav />
+        </div>
       )}
       <InfoPanel />
       {scienceOpen && (

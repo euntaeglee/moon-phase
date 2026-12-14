@@ -218,7 +218,7 @@ const en: Dict = {
     shareTitle: 'The Moon in my sky',
     range: '±15 days',
   },
-  intro: { loading: 'Computing your sky' },
+  intro: { loading: 'Computing your sky', question: ['Did you know that for half of every month,', 'the Moon is missing from the night sky?'] },
   credits: 'Computed with astronomy-engine · Lunar calendar: KASI',
 }
 

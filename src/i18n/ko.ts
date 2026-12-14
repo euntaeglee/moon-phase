@@ -222,7 +222,7 @@ const ko = {
     shareTitle: '지금 내 하늘의 달',
     range: '±15일',
   },
-  intro: { loading: '하늘을 계산하는 중' },
+  intro: { loading: '하늘을 계산하는 중', question: ['한 달의 반은 밤하늘에 달이', '보이지 않는다는 것을 알고 계셨나요?'] },
   credits: '계산 astronomy-engine · 음력 한국천문연구원(KASI)',
 }
 

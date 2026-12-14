@@ -234,3 +234,9 @@
 .sd-tex-moon { filter: drop-shadow(0 0 10px var(--halo-soft)); }
 .sd-moon-glow { fill: var(--halo); opacity: 0.08; filter: blur(6px); }
 .sd-moon-glow-low { fill: var(--dusk); opacity: 0.12; }
+
+/* 진행 표시 (자동 재생 — 조작 없음) */
+.sd-progress .sd-track { position: relative; height: 2px; margin: 11px 8px; background: var(--line-strong); border-radius: 2px; }
+.sd-progress .sd-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--halo); opacity: 0.55; border-radius: 2px; }
+.sd-progress .sd-thumb { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 0 4px var(--halo-soft), 0 0 12px var(--halo); }
+.sd-illusion .sd-ring-dashed, .sd-illusion .sd-ruler { animation: fade-in 0.5s var(--ease) both; }

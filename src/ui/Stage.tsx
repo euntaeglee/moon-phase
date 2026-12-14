@@ -36,7 +36,6 @@ export function TopBar() {
           </span>
         </div>
       </div>
-      <StageNav />
       <div className="topbar-right">
         <button className="sci-open" onClick={() => openScience('phases')} aria-haspopup="dialog">
           <svg viewBox="0 0 16 16" aria-hidden>

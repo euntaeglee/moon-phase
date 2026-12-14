@@ -1,22 +1,18 @@
 /**
- * 인트로 (DESIGN §6) — 검은 화면에서 달이 오늘 위상까지 차오르고, 로딩 % 대신 조명률이 올라간다.
- * 다음 단계(지구본)가 준비되고 짧은 애니메이션이 끝나면 바로 사라진다 (건너뛰기 버튼 없음).
+ * 인트로 — 뒤에 이미 떠 있는 지구본 메인 화면 위에 옅은 막을 덮고, 질문 한 줄이 떠오른다
+ * ('한 달의 반은 밤하늘에 달이 보이지 않는다' — 저녁 같은 시각 기준 1년 중 약 50%의 밤, 서울 계산).
+ * 읽을 시간(최소 2.6 s)이 지나고 다음 단계가 준비되면 막이 걷히며 그대로 메인 화면 (건너뛰기 버튼 없음).
  */
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
-import { fmtFixed } from '../i18n/format'
 import { useApp } from '../store/app'
-import { useMoonNow } from './hooks'
-import MoonGlyph from './MoonGlyph'
 
-const DURATION = 1100
+const DURATION = 2600
 
 export default function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
-  const m = useMoonNow()
-  const target = m.illumination
-  const [k, setK] = useState(0)
+  const [, setK] = useState(0)
   const [leaving, setLeaving] = useState(false)
   const animDone = useRef(false)
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -31,8 +27,7 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
     const t0 = performance.now()
     const step = (now: number) => {
       const x = Math.min(1, (now - t0) / DURATION)
-      // out-quint 계열 — 끝에서 천천히 차오름
-      setK(1 - Math.pow(1 - x, 4))
+      setK(x)
       if (x < 1) raf = requestAnimationFrame(step)
       else animDone.current = true
     }
@@ -47,7 +42,7 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
       if (animDone.current && ready) setLeaving(true)
     }, 100)
     // 아주 느린 기기에서도 5초 이상 붙잡지 않음
-    const cap = window.setTimeout(() => setLeaving(true), 5000)
+    const cap = window.setTimeout(() => setLeaving(true), 6000)
     return () => {
       window.clearInterval(id)
       window.clearTimeout(cap)
@@ -56,27 +51,20 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
 
   useEffect(() => {
     if (!leaving) return
-    const id = window.setTimeout(onDone, reduced ? 0 : 450)
+    const id = window.setTimeout(onDone, reduced ? 0 : 700)
     return () => window.clearTimeout(id)
   }, [leaving, onDone, reduced])
 
-  const illum = target * k
   return (
-    <div className={leaving ? 'intro intro-out' : 'intro'} role="status" aria-live="polite">
-      <MoonGlyph
-        detailed
-        size={200}
-        illumination={illum}
-        limbAngle={m.limbAngle}
-        earthshine={0.05 + 0.07 * k}
-        className="intro-moon"
-        title={t.intro.loading}
-      />
-      <p className={`intro-tagline intro-tagline-${lang}`}>{t.meta.tagline}</p>
-      <p className="intro-illum">
-        <span>{fmtFixed(illum * 100, 1, lang)}</span>
-        <span className="unit">%</span>
+    <div className={leaving ? 'intro intro-out' : 'intro'} role="status" aria-live="polite" aria-label={t.intro.loading}>
+      <p className={`intro-q intro-q-${lang}`}>
+        {t.intro.question.map((line, i) => (
+          <span key={i} style={{ ['--i' as string]: i }}>
+            {line}
+          </span>
+        ))}
       </p>
+      <i className="intro-line" aria-hidden />
     </div>
   )
 }
