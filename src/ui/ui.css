@@ -1155,3 +1155,7 @@ dl { margin: 0; }
   /* 단계 영역은 시트 손잡이 바로 위에서 끝 (--safe-b는 단계 안에서 독 높이로 재정의되므로 여기선 env 직접) */
   .globe-stage, .map-stage, .lunar-stage { margin-bottom: calc(var(--sheet-bar) + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* 조작 안내는 첫 조작 뒤 사라짐 */
+.globe-hint { transition: opacity 1.2s var(--ease); }
+.globe-hint.is-done { opacity: 0; pointer-events: none; }

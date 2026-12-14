@@ -112,7 +112,7 @@ const en: Dict = {
     search: 'Search a city or place',
     searching: 'Searching…',
     noResults: 'No results',
-    enter: 'Zoom into the map',
+    enter: 'Go down to this spot',
     back: 'Back to globe',
     legendPin: 'Selected place',
     legend: 'Legend',

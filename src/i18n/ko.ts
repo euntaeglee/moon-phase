@@ -116,7 +116,7 @@ const ko = {
     search: '도시·장소 검색',
     searching: '검색 중…',
     noResults: '검색 결과가 없어요',
-    enter: '지도로 내려가기',
+    enter: '이 자리로 내려가기',
     back: '지구본으로',
     legendPin: '선택한 위치',
     legend: '범례',

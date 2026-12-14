@@ -72,6 +72,8 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   const places = useMemo(() => ({ els: placeEls, key: lang }), [lang])
   const [flight, setFlight] = useState<GlobeFlight | null>(null)
   const [diving, setDiving] = useState(false)
+  // 조작 안내는 처음 한 번만 — 지구본을 만지면 사라짐
+  const [touched, setTouched] = useState(false)
   const slot = usePanelSlot()
   const flightId = useRef(0)
 
@@ -114,6 +116,11 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   }, [webgl, active, place.lat, place.lon])
 
   const enter = useCallback(() => {
+    // 지도 단계는 보여 주지 않음 (사용자 결정 2026-12-14) — 내려가는 길은 늘 지표면까지 이어지는 여정
+    if (!useApp.getState().dest) {
+      useApp.setState({ dest: 'ground' })
+      window.setTimeout(() => useApp.getState().dest === 'ground' && useApp.setState({ dest: null }), 16000)
+    }
     if (!webgl) return onEnter()
     setDiving(true)
     setFlight({ kind: 'in', id: ++flightId.current })
@@ -197,7 +204,10 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   )
 
   return (
-    <section className={`globe-stage${diving ? ' globe-stage-diving' : ''}`} aria-label={t.stages.globe} data-active={active} aria-hidden={!active}>
+    <section
+      onPointerDown={() => setTouched(true)}
+      onWheel={() => setTouched(true)}
+      className={`globe-stage${diving ? ' globe-stage-diving' : ''}`} aria-label={t.stages.globe} data-active={active} aria-hidden={!active}>
       {webgl ? (
         <SceneBoundary fallback={fallback}>
           <Suspense fallback={null}>
@@ -246,7 +256,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
       )}
 
       {webgl && (
-        <p className="globe-hint">
+        <p className={`globe-hint${touched ? ' is-done' : ''}`}>
           <span>{t.globe.hint}</span>
           <span className="dim-text">{t.globe.controls}</span>
         </p>

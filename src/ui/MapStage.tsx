@@ -213,7 +213,8 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               onProgress={onProgress}
               onDescendHere={onDescendHere}
               onPush={onPush}
-              onAscend={onDescend}
+              // 지표면에서 계속 축소하면 지구본으로 (지도 단계 없음)
+              onAscend={() => useApp.getState().go('globe')}
               weather={weather}
               journey={journey}
               onReady={onReady}
@@ -336,14 +337,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
 
       {mode === 'ground' && (
         <div className="ground-hud">
-          <div className="ground-nav">
-            <button className="ground-back" onClick={onUp}>
-              <svg viewBox="0 0 16 16" aria-hidden>
-                <path d="M2 4.5l4-1.5 4 1.5 4-1.5v8.5l-4 1.5-4-1.5-4 1.5zM6 3v8.5M10 4.5V13" />
-              </svg>
-              <span>{t.ground.toMap}</span>
-            </button>
-          </div>
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
           <TimeScrubber />
           <div className="ground-controls">
