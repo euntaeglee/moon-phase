@@ -22,8 +22,8 @@ const DEG = Math.PI / 180
 /* ── 크기·속도 ── */
 const EYE = 1.65
 const GRAVITY = 1.62
-const WALK = 3
-const RUN = 8
+const WALK = 6
+const RUN = 16
 const JUMP_V = 2.6 // → 약 2 m 높이
 const LOPE_V = 1.1 // 달리기: 캥거루 뛰기
 const FOV = 62
@@ -491,18 +491,8 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
     let holdWalk = 0
     const down = (e: PointerEvent) => {
       onInteract()
-      if (locked()) {
-        unlock()
-        return
-      }
-      if (e.pointerType === 'mouse' && e.button === 0 && el.requestPointerLock) {
-        try {
-          const r = el.requestPointerLock() as unknown as Promise<void> | undefined
-          r?.catch?.(() => {})
-        } catch {
-          /* 드래그로 */
-        }
-      }
+      // 포인터 잠금 없이 드래그로만 둘러보기
+      unlock()
       try {
         el.setPointerCapture(e.pointerId)
       } catch {

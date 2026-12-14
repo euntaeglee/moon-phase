@@ -93,7 +93,6 @@ export default function MoonStage({ onExit }: { onExit: () => void }) {
           )}
         </div>
         <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touch ? t.moonwalk.hintTouch : t.moonwalk.hint}</p>
-        <p className="fps-unlock" aria-hidden>{t.ground.unlock}</p>
 
         <div className="lunar-card">
           <p className="eyebrow">{t.moonwalk.title}</p>

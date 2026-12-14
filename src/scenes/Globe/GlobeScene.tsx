@@ -91,6 +91,8 @@ export interface GlobeSceneProps {
 export interface GlobeFlight {
   /** in: 지도로 내려감 · out: 지도에서 올라옴 · moon: 달로 날아감 · moonOut: 달에서 물러나 지구로 */
   kind: 'in' | 'out' | 'moon' | 'moonOut'
+  /** 여정 중 — 물러나는 비행을 짧게 */
+  fast?: boolean
   id: number
 }
 
@@ -904,17 +906,19 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       const to = tiltedDir(target).multiplyScalar(startDist)
       const side = to.clone().sub(m).normalize()
       const from = m.clone().addScaledVector(side, MOON_R * MOON_NEAR)
+      const done = () => doneRef.current?.('moonOut')
       if (reducedMotion || !c) {
         camera.position.copy(to)
         c?.target.set(0, 0, 0)
         c?.update()
+        done()
         return
       }
       c.minDistance = 0.01 // 달 바로 앞 — 지구 기준 최소 거리 제한을 잠시 풂
       camera.position.copy(from)
       c.target.copy(m)
       c.update()
-      anim.current = { from, to, t: 0, dur: 3.4, ease: easeInOutQuint, lookFrom: m.clone(), lookTo: new THREE.Vector3(), lookLate: true }
+      anim.current = { from, to, t: 0, dur: flight.fast ? 2.3 : 3.4, ease: easeInOutQuint, lookFrom: m.clone(), lookTo: new THREE.Vector3(), lookLate: true, done }
       return
     }
     if (flight.kind === 'in') {
@@ -937,19 +941,22 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       anim.current = { from: camera.position.clone(), to, t: 0, dur: THREE.MathUtils.clamp(0.9 + far * 0.18, 1.1, 2.0), ease: easeInQuart, done }
     } else {
       diving.current = false
+      const done = () => doneRef.current?.('out')
       if (handoff.byScroll) {
         // 지도에서 스크롤로 올라왔으면 그 높이 그대로 — 이후는 사용자 스크롤
         handoff.byScroll = false
         camera.position.copy(target.clone().normalize().multiplyScalar(MIN_DIST * 1.002))
         anim.current = null
         controls.current?.update()
+        done()
         return
       }
       const from = target.clone().normalize().multiplyScalar(FLY_OUT_FROM)
       const to = tiltedDir(target).multiplyScalar(startDist)
       camera.position.copy(reducedMotion ? to : from)
       controls.current?.update()
-      anim.current = reducedMotion ? null : { from, to, t: 0, dur: 1.8, ease: easeOutCubic }
+      anim.current = reducedMotion ? null : { from, to, t: 0, dur: flight.fast ? 1.3 : 1.8, ease: easeOutCubic, done }
+      if (reducedMotion) done()
     }
   }, [flight?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -61,6 +61,8 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const now = useApp((s) => s.now)
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
   const slot = usePanelSlot()
+  const dest = useApp((s) => s.dest)
+  const journey = dest === 'globe' || dest === 'moon' ? 'up' : dest === 'ground' ? 'down' : null
 
   // 날씨 (Open-Meteo, 하늘 장면에 들어갈 때 위치별로 한 번) — 실패하면 맑음
   const wxPreset = useMemo(() => PRESETS[new URLSearchParams(location.search).get('wx') ?? ''] ?? null, [])
@@ -213,6 +215,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               onPush={onPush}
               onAscend={onDescend}
               weather={weather}
+              journey={journey}
             />
           </Suspense>
         </SceneBoundary>
@@ -277,14 +280,14 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
         </button>
       )}
 
-      {mode === 'map' && (
+      {mode === 'map' && !journey && (
         <div ref={pushRef} className="globe-near map-near" aria-hidden>
           <span>{touchDevice ? t.map.pushTouch : t.map.push}</span>
           <i />
         </div>
       )}
 
-      {mode === 'map' && (
+      {mode === 'map' && !journey && (
         <>
           <p className="map-hint">
             <span>{t.map.pickHint}</span>
@@ -352,7 +355,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               <span>{t.ground.toMap}</span>
             </button>
           </div>
-          <p className="fps-unlock" aria-hidden>{t.ground.unlock}</p>
           <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touchDevice ? t.ground.hintTouch : t.ground.hint}</p>
           <TimeScrubber />
           <div className="ground-controls">

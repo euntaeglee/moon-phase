@@ -68,7 +68,7 @@ const ko = {
     risesAt: (time: string, rel: string) => `${time}에 떠요 · ${rel}`,
     skyToday: '오늘 하늘',
     upcoming: '다가오는 달',
-    details: '궤도와 칭동',
+    details: '자세히 — 오늘 하늘 · 다가오는 달 · 궤도',
     sunLine: '해',
   },
   fullMoon: {
@@ -156,7 +156,7 @@ const ko = {
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
-    hint: '클릭하면 마우스로 둘러보기 (Esc·다시 클릭으로 해제) · WASD·방향키로 걷기 (Shift 달리기) · 스크롤로 망원 줌',
+    hint: '드래그해서 둘러보기 · WASD·방향키로 걷기 (Shift 달리기) · 스크롤로 망원 줌',
     unlock: '마우스 풀기: Esc 또는 클릭',
     hintTouch: '드래그해서 둘러보기 · 두 손가락으로 망원 줌',
     emphasis: '강조 4×',
@@ -186,7 +186,7 @@ const ko = {
     title: '달 위를 걷기',
     enter: '달에 가기',
     back: '지구로',
-    hint: '클릭하면 마우스로 둘러보기 · WASD·방향키 걷기 · Shift 깡충 달리기 · Space 점프 · 스크롤 망원',
+    hint: '드래그해서 둘러보기 · WASD·방향키 걷기 · Shift 깡충 달리기 · Space 점프 · 스크롤 망원',
     hintTouch: '드래그해서 둘러보기 · 길게 누르면 앞으로 걷기',
     site: '착륙 지점',
     sites: {

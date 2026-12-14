@@ -1043,3 +1043,19 @@ dl { margin: 0; }
 :lang(ko) .panel-more summary { letter-spacing: 0.06em; }
 .panel-more-why { border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer; padding: 4px 8px; font: 500 10px/1 var(--font-body); color: var(--moon-dim); }
 .panel-more-why:hover { color: var(--halo); border-color: var(--halo); }
+
+/* 패널 핵심 세 숫자 (월출 · 월몰 · 다음 보름) */
+.quick {
+  display: grid; grid-template-columns: 1fr 1fr 1.3fr; margin: 4px 0 0; padding: 18px 0 20px; border-bottom: 1px solid var(--line);
+  animation: rise 0.6s calc(0.3s + var(--i) * 0.16s) var(--ease) both;
+}
+.quick > div { display: flex; flex-direction: column; gap: 7px; padding-left: 14px; border-left: 1px solid var(--line); min-width: 0; }
+.quick > div:first-child { padding-left: 0; border-left: 0; }
+.quick .label { font-size: 11.5px; color: var(--moon-dim); white-space: nowrap; }
+.quick .val { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font: 17px/1.15 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--moon); }
+.quick .is-super .val { color: var(--halo); }
+.quick .tag { font-size: 10px; }
+/* '자세히' 안의 소단원 — 테두리·여백을 줄여 한 덩어리로 */
+.panel-more-body .panel-sub { padding: 14px 0 16px; border-bottom: 1px dashed var(--line); animation: none; }
+.panel-more-body .panel-sub:last-of-type { margin-bottom: 8px; }
+.panel-more summary::after { margin-left: auto; }

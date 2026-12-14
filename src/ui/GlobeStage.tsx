@@ -78,7 +78,9 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
     if (!returnId) return
     setDiving(false)
     // 달 걷기에서 돌아오면 달 앞에서 물러나며 지구로
-    setFlight({ kind: returnFrom === 'lunar' ? 'moonOut' : 'out', id: ++flightId.current })
+    // 여정 중이면(이어서 다른 곳으로) 물러나는 비행을 짧게
+    const fast = useApp.getState().dest !== null
+    setFlight({ kind: returnFrom === 'lunar' ? 'moonOut' : 'out', id: ++flightId.current, fast })
   }, [returnId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 달로 날아가기 (달을 누르거나 상단 '달') — 끝나면 달 걷기
@@ -91,7 +93,6 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   useEffect(() => {
     if (moonTrip && active) toMoon()
   }, [moonTrip]) // eslint-disable-line react-hooks/exhaustive-deps
-  const onFlightDone = useCallback((kind: GlobeFlight['kind']) => (kind === 'moon' ? useApp.getState().setStage('lunar') : onEnter()), [onEnter])
 
   // 위치가 정해지면 지도 타일을 미리 받아 둔다 (잠깐 머문 위치만)
   useEffect(() => {
@@ -107,6 +108,22 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
     setDiving(true)
     setFlight({ kind: 'in', id: ++flightId.current })
   }, [webgl, onEnter])
+  // 지표면으로 (상단 전환) — 핀으로 날아 내려감
+  const groundTrip = useApp((s) => s.groundTrip)
+  useEffect(() => {
+    if (groundTrip && active) enter()
+  }, [groundTrip]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onFlightDone = useCallback(
+    (kind: GlobeFlight['kind']) => {
+      const st = useApp.getState()
+      if (kind === 'moon') return st.setStage('lunar')
+      if (kind === 'in') return onEnter()
+      // 물러나는 비행이 끝났는데 여정이 남았으면 이어서
+      if (st.dest === 'moon') toMoon()
+      else if (st.dest === 'ground') enter()
+    },
+    [onEnter, toMoon, enter],
+  )
 
   // 표면 가까이: '계속 스크롤하면 내려가요' 안내 + 진행 막대 (매 프레임 → DOM 직접)
   const nearRef = useRef<HTMLDivElement>(null)

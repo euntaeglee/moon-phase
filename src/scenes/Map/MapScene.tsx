@@ -118,6 +118,8 @@ export interface MapSceneProps {
   onProgress?: (loaded: number, total: number) => void
   /** 그 시각의 날씨 (없으면 맑음) */
   weather?: Weather | null
+  /** 상단 전환으로 날아가는 중: up = 지구본 쪽으로 상승·축소, down = 지표면으로 하강 */
+  journey?: 'up' | 'down' | null
 }
 
 const C = (hex: string) => new THREE.Color(hex)
@@ -688,7 +690,7 @@ function Sky({ shared, sky, starU, wx }: { shared: Shared; sky: MapSky; starU: S
 }
 
 /* ───────── 방위선·핀·나침반 (카메라 높이에 맞춰 크기 조절) ───────── */
-function Beam({ az, color, opacity, dashed, pin, scaleRef }: { az: number; color: string; opacity: number; dashed: boolean; pin: THREE.Vector3; scaleRef: RefObject<number> }) {
+function Beam({ az, color, opacity, dashed, pin, scaleRef, hidden = false }: { az: number; color: string; opacity: number; dashed: boolean; pin: THREE.Vector3; scaleRef: RefObject<number>; hidden?: boolean }) {
   const ref = useRef<THREE.Mesh>(null)
   const geom = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), [])
   // 머티리얼을 직접 만들어 uniform 객체를 확실히 공유 (JSX uniforms prop은 매 프레임 갱신이 반영되지 않을 수 있음)
@@ -697,7 +699,7 @@ function Beam({ az, color, opacity, dashed, pin, scaleRef }: { az: number; color
       new THREE.ShaderMaterial({
         vertexShader: beamVert,
         fragmentShader: beamFrag,
-        uniforms: { uColor: { value: C(color) }, uOpacity: { value: opacity }, uDashed: { value: dashed ? 1 : 0 }, uLength: { value: 1 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 } },
+        uniforms: { uColor: { value: C(color) }, uOpacity: { value: opacity }, uDashed: { value: dashed ? 1 : 0 }, uLength: { value: 1 }, uFlow: { value: 0 }, uDash: { value: 60 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 } },
         transparent: true,
         depthWrite: false,
         depthTest: false,
@@ -718,12 +720,57 @@ function Beam({ az, color, opacity, dashed, pin, scaleRef }: { az: number; color
     m.rotation.set(0, Math.PI / 2 - (az * Math.PI) / 180, 0)
     m.scale.set(len, 1, THREE.MathUtils.clamp(k * 0.09, 0.6, 80))
     uniforms.uLength.value = len
-    // 눈높이에선 발밑 선이 거슬림 → 사라짐
-    uniforms.uOpacity.value = opacity * THREE.MathUtils.smoothstep(k, 15, 90)
+    // 눈높이에선 발밑 선 대신 EyeBeam이 그림 (지도 높이에서만)
+    uniforms.uOpacity.value = hidden ? 0 : opacity * THREE.MathUtils.smoothstep(k, 15, 90)
   })
   return (
     <mesh ref={ref} geometry={geom} material={mat} renderOrder={40} frustumCulled={false} raycast={() => null} />
   )
+}
+
+/**
+ * 눈높이(GROUND)의 달 방향 길 — 발밑에서 달 방위로 땅 위에 뻗은 빛의 길.
+ * 원근으로 지평선의 달 방위 한 점으로 모이고, 빛 알갱이가 달 쪽으로 흘러감. 달이 지평선 아래면 점선.
+ */
+function EyeBeam({ az, below, show }: { az: number; below: boolean; show: boolean }) {
+  const ref = useRef<THREE.Mesh>(null)
+  const geom = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), [])
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: beamVert,
+        fragmentShader: beamFrag,
+        uniforms: { uColor: { value: C(TOKENS.halo) }, uOpacity: { value: 0 }, uDashed: { value: 0 }, uLength: { value: 1 }, uFlow: { value: 0 }, uDash: { value: 6 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 } },
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      }),
+    [],
+  )
+  useEffect(() => () => mat.dispose(), [mat])
+  const { camera } = useThree()
+  const k = useRef(0)
+  useFrame((st, dt) => {
+    const m = ref.current
+    if (!m) return
+    k.current += ((show ? 1 : 0) - k.current) * (1 - Math.exp(-dt * 2.5))
+    m.visible = k.current > 0.01
+    if (!m.visible) return
+    const len = 900
+    // 발 바로 앞(1.2 m)에서 시작 — 발밑 한가운데가 하얗게 뭉치지 않게
+    const a = Math.PI / 2 - (az * Math.PI) / 180
+    m.position.set(camera.position.x + Math.cos(a) * 1.2, camera.position.y - EYE + 0.02, camera.position.z - Math.sin(a) * 1.2)
+    m.rotation.set(0, a, 0)
+    m.scale.set(len, 1, 0.35)
+    const u = mat.uniforms
+    u.uLength.value = len
+    u.uDashed.value = below ? 1 : 0
+    u.uFlow.value = st.clock.elapsedTime
+    u.uOpacity.value = (below ? 0.5 : 0.75) * k.current
+  })
+  return <mesh ref={ref} geometry={geom} material={mat} renderOrder={41} frustumCulled={false} raycast={() => null} />
 }
 
 function Compass({ pin, scaleRef }: { pin: THREE.Vector3; scaleRef: RefObject<number> }) {
@@ -884,6 +931,7 @@ interface RigProps {
   onPush?: (near: boolean, push: number) => void
   /** 하늘에서 계속 축소 → 하강 경로를 거슬러 지도로 */
   onAscend?: () => void
+  journey?: 'up' | 'down' | null
 }
 
 /** GROUND 시야각 범위 (망원 줌, PLAN §2.6) */
@@ -907,7 +955,11 @@ function dirYawPitch(d: THREE.Vector3): [number, number] {
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 function Rig(props: RigProps) {
-  const { pin, sky, mode, enterId, skipId, reducedMotion, shared, starU, scaleRef, groundK, ridgeK, altitudeRef, fovRef, lookTarget, lookId, eyeVersion, onExit, onUp, onInteract, onLanded, onEye, eyeFor, onDescendAt, onPush, onAscend } = props
+  const { pin, sky, mode, enterId, skipId, reducedMotion, shared, starU, scaleRef, groundK, ridgeK, altitudeRef, fovRef, lookTarget, lookId, eyeVersion, onExit, onUp, onInteract, onLanded, onEye, eyeFor, onDescendAt, onPush, onAscend, journey } = props
+  const journeyRef = useRef(journey)
+  journeyRef.current = journey
+  /** 여정: 지도에서 자동 하강을 한 번만 */
+  const journeyFired = useRef(false)
   const controls = useRef<OrbitControlsImpl>(null)
   const { camera, gl } = useThree()
   const cam = camera as THREE.PerspectiveCamera
@@ -928,6 +980,7 @@ function Rig(props: RigProps) {
     if (mode !== 'map') return
     exited.current = false
     landed.current = false
+    zoomGoal.current = null
     descent.current = null
     shared.uGrow.value = 0
     shared.uClear.value = 0
@@ -976,7 +1029,8 @@ function Rig(props: RigProps) {
       const c2 = new THREE.Vector3(e.x, 40, e.z).addScaledVector(Fh, -70)
       const look1 = e.clone().addScaledVector(fwd, 5000)
       controls.current?.target.copy(look0)
-      descent.current = { s: top, c1, c2, e, look0, look1, t: 1, goal: reducedMotion ? 0 : 0.94, auto: false, input: performance.now(), fov0: 45, fov1: cam.fov, dir: -1 }
+      // 여정(상단 전환)이면 끝까지 자동으로 거슬러 오름
+      descent.current = { s: top, c1, c2, e, look0, look1, t: 1, goal: reducedMotion || journeyRef.current === 'up' ? 0 : 0.94, auto: false, input: performance.now(), fov0: 45, fov1: cam.fov, dir: -1 }
       if (reducedMotion) descent.current.t = 0
       return
     }
@@ -1185,20 +1239,8 @@ function Rig(props: RigProps) {
     window.addEventListener('keydown', unlockKey)
     window.addEventListener('blur', unlock)
     const down = (e: PointerEvent) => {
-      if (locked()) {
-        unlock()
-        return
-      }
-      if (e.pointerType === 'mouse' && e.button === 0 && el.requestPointerLock) {
-        touch()
-        stopGyro()
-        try {
-          const r = el.requestPointerLock() as unknown as Promise<void> | undefined
-          r?.catch?.(() => {})
-        } catch {
-          /* 지원 안 함 → 드래그로 */
-        }
-      }
+      // 클릭 포인터 잠금은 쓰지 않음 — 드래그로만 둘러보기 (사용자 결정)
+      unlock()
       try {
         el.setPointerCapture(e.pointerId)
       } catch {
@@ -1408,12 +1450,12 @@ function Rig(props: RigProps) {
       const turn = (K.has('ArrowRight') ? 1 : 0) - (K.has('ArrowLeft') ? 1 : 0)
       if (turn) {
         L.anim = null
-        L.yaw += turn * dt * 1.4
+        L.yaw += turn * dt * 1.8
       }
       const fwdIn = (K.has('KeyW') || K.has('ArrowUp') ? 1 : 0) - (K.has('KeyS') || K.has('ArrowDown') ? 1 : 0)
       const sideIn = (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0)
       const run = K.has('ShiftLeft') || K.has('ShiftRight')
-      const target = fwdIn || sideIn ? (run ? 22 : 6) : 0
+      const target = fwdIn || sideIn ? (run ? 70 : 18) : 0
       W.speed += (target - W.speed) * (1 - Math.exp(-dt * 6))
       if (!W.y) W.y = camera.position.y
       if (W.speed > 0.05) {
@@ -1466,13 +1508,22 @@ function Rig(props: RigProps) {
     ridgeK.current = Math.max(groundK.current, 1 - THREE.MathUtils.smoothstep(h, 80, 900))
     if (altitudeRef.current) altitudeRef.current.textContent = `${Math.round(h).toLocaleString()} m`
 
+    // 여정: 지구본 쪽이면 하늘로 축소, 지표면이면 진입이 끝난 뒤 바로 하강
+    if (mode !== 'map') journeyFired.current = false
+    if (mode === 'map' && !en && c && journeyRef.current) {
+      if (journeyRef.current === 'up' && !exited.current) zoomGoal.current = EXIT_DIST * 1.4
+      if (journeyRef.current === 'down' && !journeyFired.current && onDescendAt) {
+        journeyFired.current = true
+        onDescendAt(c.target.x, c.target.z)
+      }
+    }
     // 아주 멀리 축소 → 지구본으로
     if (mode === 'map' && !en && c) {
       // 휠 줌 목표 거리로 부드럽게 (로그 공간 보간)
       const zg = zoomGoal.current
       if (zg !== null) {
         const d = camera.position.distanceTo(c.target)
-        const ld = Math.log(d) + (Math.log(zg) - Math.log(d)) * (1 - Math.exp(-dt * 9))
+        const ld = Math.log(d) + (Math.log(zg) - Math.log(d)) * (1 - Math.exp(-dt * (journeyRef.current === 'up' ? 2.4 : 9)))
         tmp.copy(camera.position).sub(c.target).setLength(Math.exp(ld))
         camera.position.copy(c.target).add(tmp)
         if (Math.abs(Math.log(zg / d)) < 1e-3) zoomGoal.current = null
@@ -1489,7 +1540,9 @@ function Rig(props: RigProps) {
       }
       if (dist > EXIT_DIST && !exited.current) {
         exited.current = true
-        handoff.byScroll = true
+        // 여정이면 지구본이 처음 구도로 물러나는 비행을 이어서 (스크롤이면 그 높이 그대로)
+        handoff.byScroll = !journeyRef.current
+        zoomGoal.current = null
         onExit()
       }
       // 핀에서 너무 멀리 끌고 가지 않게 (타일 영역 안)
@@ -1745,8 +1798,9 @@ function World(props: MapSceneProps) {
       {POINTS && <PointCloud tiles={tiles} tilesKey={`${tiles.length}|${allLoaded}`} eye={eye ?? pinXZ} exactRef={exactEye} profile={profile} shared={shared} show={mode !== 'hidden'} />}
       <ShadowPass shared={shared} />
       <AoPass shared={shared} />
-      <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} />
-      <Beam az={moonAz} color={TOKENS.halo} opacity={sky.below ? 0.8 : 1} dashed={sky.below} pin={pin} scaleRef={scaleRef} />
+      <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} hidden={mode === 'ground'} />
+      <Beam az={moonAz} color={TOKENS.halo} opacity={sky.below ? 0.8 : 1} dashed={sky.below} pin={pin} scaleRef={scaleRef} hidden={mode === 'ground'} />
+      <EyeBeam az={moonAz} below={sky.below} show={mode === 'ground'} />
       <Compass pin={pin} scaleRef={scaleRef} />
       <Pin pin={pin} scaleRef={scaleRef} reducedMotion={reducedMotion} />
       <Rig
@@ -1774,6 +1828,7 @@ function World(props: MapSceneProps) {
         eyeFor={eyeFor}
         onPush={onPush}
         onAscend={onAscend}
+        journey={props.journey}
         onDescendAt={(x, z) => {
           const ll = fromLocal(x, z, origin)
           onDescendHere?.(ll.lat, ll.lon)

@@ -8,6 +8,16 @@ import { forgetRemembered, loadRemembered, saveRemembered } from './remember'
 
 export type Lang = 'ko' | 'en'
 export type Stage = 'intro' | 'globe' | 'map' | 'descent' | 'ground' | 'lunar'
+/** 보는 자리 (상단 전환) — 지구본 · 지표면 · 달 */
+export type Spot = 'globe' | 'ground' | 'moon'
+
+/** 지금 단계가 어느 '보는 자리'에 속하나 */
+export function spotOf(stage: Stage): Spot | null {
+  if (stage === 'globe') return 'globe'
+  if (stage === 'lunar') return 'moon'
+  if (stage === 'map' || stage === 'descent' || stage === 'ground') return 'ground'
+  return null
+}
 
 export interface Place {
   lat: number
@@ -33,6 +43,10 @@ export interface AppState {
   remember: boolean
   /** 지구본에서 달로 날아가기 요청 (값이 바뀔 때마다 한 번) */
   moonTrip: number
+  /** 지구본에서 지표면으로 내려가기 요청 (값이 바뀔 때마다 한 번) */
+  groundTrip: number
+  /** 여러 단계를 이어 날아가는 중의 목적지 (예: 지표면 → 상승 → 지구본 → 달). 도착하면 null */
+  dest: Spot | null
 
   setPlace: (lat: number, lon: number, name?: string | null) => void
   /** 역지오코딩 결과 — 그 사이 위치가 바뀌었으면 무시 */
@@ -43,6 +57,8 @@ export interface AppState {
   setStage: (s: Stage) => void
   /** 달 걷기로: 지구본이 떠 있으면 카메라가 달까지 날아간 뒤, 아니면 바로 */
   goMoon: () => void
+  /** 보는 자리로 카메라가 날아감 — 사이 단계를 연출로 이어 감 */
+  go: (to: Spot) => void
   togglePanel: (open?: boolean) => void
   setScience: (key: string | null) => void
   setRemember: (on: boolean) => void
@@ -78,7 +94,27 @@ export const useApp = create<AppState>((set, get) => ({
   setLang: (lang) => set({ lang }),
   setStage: (stage) => set({ stage }),
   moonTrip: 0,
-  goMoon: () => (get().stage === 'globe' ? set({ moonTrip: get().moonTrip + 1 }) : set({ stage: 'lunar' })),
+  groundTrip: 0,
+  dest: null,
+  goMoon: () => get().go('moon'),
+  go: (to) => {
+    const { stage, dest } = get()
+    if (stage === 'intro' || dest) return
+    const at = spotOf(stage)
+    if (at === to && stage !== 'map') return
+    set({ dest: to })
+    // 안전장치: 연출이 어디서 끊겨도 버튼이 영영 잠기지 않게
+    setTimeout(() => {
+      if (get().dest === to) set({ dest: null })
+    }, 16000)
+    if (stage === 'globe') set(to === 'moon' ? { moonTrip: get().moonTrip + 1 } : { groundTrip: get().groundTrip + 1 })
+    // 달 → 지구본(물러나는 비행) → 이어서 목적지로
+    else if (stage === 'lunar') set({ stage: 'globe' })
+    // 지표면 → 같은 길로 상승(하강 되감기) → 지도 → 축소해 지구본으로 → (달이면) 달로
+    else if (stage === 'ground') set({ stage: 'descent' })
+    // 지도 → 지표면이면 하강, 위로 가는 길은 지도 씬이 dest를 보고 축소
+    else if (stage === 'map' && to === 'ground') set({ stage: 'descent' })
+  },
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
   science: null,
   setScience: (science) => set({ science }),
@@ -90,9 +126,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 }))
 
-// 기억하기가 켜져 있으면 위치가 바뀔 때마다 이 기기에만 저장
+// 목적지에 도착하면 여정 끝
 useApp.subscribe((s, prev) => {
-  if (s.remember && s.place !== prev.place) saveRemembered(s.place)
+  if (!s.dest || s.stage === prev.stage) return
+  if ((s.dest === 'ground' && s.stage === 'ground') || (s.dest === 'moon' && s.stage === 'lunar') || (s.dest === 'globe' && s.stage === 'globe')) useApp.setState({ dest: null })
 })
 
 // 기억하기가 켜져 있으면 위치가 바뀔 때마다 이 기기에만 저장

@@ -64,7 +64,7 @@ const en: Dict = {
     risesAt: (time: string, rel: string) => `Rises at ${time} · ${rel}`,
     skyToday: 'Today’s sky',
     upcoming: 'Coming up',
-    details: 'Orbit & libration',
+    details: 'More — today, upcoming, orbit',
     sunLine: 'Sun',
   },
   fullMoon: {
@@ -152,7 +152,7 @@ const en: Dict = {
     attribution: '© OpenStreetMap contributors · OpenFreeMap',
   },
   ground: {
-    hint: 'Click to look with the mouse (Esc or click again to release) · WASD / arrow keys to walk (Shift to run) · scroll to zoom',
+    hint: 'Drag to look around · WASD / arrow keys to walk (Shift to run) · scroll to zoom',
     unlock: 'Release mouse: Esc or click',
     hintTouch: 'Drag to look around · pinch for telescope zoom',
     emphasis: 'Enhanced 4×',
@@ -182,7 +182,7 @@ const en: Dict = {
     title: 'Walk on the Moon',
     enter: 'Go to the Moon',
     back: 'Back to Earth',
-    hint: 'Click to look with the mouse · WASD / arrows to walk · Shift to lope · Space to jump · scroll to zoom',
+    hint: 'Drag to look around · WASD / arrows to walk · Shift to lope · Space to jump · scroll to zoom',
     hintTouch: 'Drag to look around · press and hold to walk forward',
     site: 'Landing site',
     sites: {

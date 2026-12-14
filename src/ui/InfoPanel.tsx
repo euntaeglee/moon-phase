@@ -106,10 +106,6 @@ export default function InfoPanel() {
                   {fmtFixed(m.illumination * 100, 1, lang)}
                   <span className="unit">%</span>
                 </span>
-                <span>
-                  {t.panel.age} {fmtFixed(m.ageDays, 1, lang)}
-                  {t.units.days}
-                </span>
                 {a.lunar && <span>{t.panel.lunarDate} {t.lunar(a.lunar.month, a.lunar.day, a.lunar.isLeapMonth)}</span>}
               </p>
             </div>
@@ -128,87 +124,104 @@ export default function InfoPanel() {
         {/* ── ② 단계별 행동 (지구본: 지도로 · 위치 바꾸기 / 지도: 지구본·하늘로) ── */}
         <div id={PANEL_SLOT_ID} className="panel-slot" />
 
-        {/* ── ③ 오늘 하늘 ── */}
-        <Section title={t.panel.skyToday} index={0} sci="riseLater">
-          <DayTimeline
-            dayStart={a.dayStart}
-            dayEnd={a.dayEnd}
-            now={now}
-            moonUp={a.moonUp}
-            sunUp={a.sunUp}
-            civilLight={a.civilLight}
-            tz={tz}
-            lang={lang}
-            t={t}
-          />
-          <div className="triad">
-            <div>
-              <span className="label">{t.panel.moonrise}</span>
-              <span className="val">{time(e.moonrise)}</span>
-            </div>
-            <div>
-              <span className="label">{t.panel.transit}</span>
-              <span className="val">
-                {time(e.moonTransit)}
-                {a.moonTransitAltitude !== null && <small> {a.moonTransitAltitude.toFixed(0)}°</small>}
-              </span>
-            </div>
-            <div>
-              <span className="label">{t.panel.moonset}</span>
-              <span className="val">{time(e.moonset)}</span>
-            </div>
+        {/* ── ③ 핵심 세 숫자: 월출 · 월몰 · 다음 보름 (나머지는 '자세히'로) ── */}
+        <div className="quick" style={{ ['--i' as string]: 0 }}>
+          <div>
+            <span className="label">{t.panel.moonrise}</span>
+            <span className="val">{time(e.moonrise)}</span>
           </div>
-          <p className="sun-line">
-            <span className="sun-line-label">{t.panel.sunLine}</span>
-            <span>
-              {t.panel.sunrise} <b>{time(e.sunrise)}</b>
+          <div>
+            <span className="label">{t.panel.moonset}</span>
+            <span className="val">{time(e.moonset)}</span>
+          </div>
+          <div className={fm.size === 'supermoon' ? 'is-super' : undefined}>
+            <span className="label">{fm.isCurrent ? t.fullMoon.thisFull : t.fullMoon.nextFull}</span>
+            <span className="val">
+              {fmtShortDate(fm.date, lang, tz)}
+              {fm.size === 'supermoon' && <small className="tag tag-halo">{t.fullMoon.supermoon}</small>}
             </span>
-            <span>
-              {t.panel.sunset} <b>{time(e.sunset)}</b>
-            </span>
-            <span>
-              {t.panel.civilDusk} <b>{time(e.civilDusk)}</b>
-            </span>
-          </p>
-        </Section>
-
-        {/* ── ④ 다가오는 달 ── */}
-        <Section title={t.panel.upcoming} index={1} sci="eclipses">
-          <ol className="phases" aria-label={t.panel.nextPhases}>
-            {a.quarters.map((q) => (
-              <li key={q.date.getTime()} className={q.phase === 'full' && fm.size === 'supermoon' ? 'is-super' : undefined}>
-                <MoonGlyph
-                  size={22}
-                  illumination={{ new: 0, firstQuarter: 0.5, full: 1, lastQuarter: 0.5 }[q.phase]}
-                  waxing={q.phase === 'firstQuarter'}
-                  limbAngle={place.lat < 0 ? (q.phase === 'firstQuarter' ? 270 : 90) : undefined}
-                />
-                <span className="label">{t.quarter[q.phase]}</span>
-                <span className="val">{fmtShortDate(q.date, lang, tz)}</span>
-              </li>
-            ))}
-          </ol>
-          <dl className="upcoming-list">
-            <Row label={fm.isCurrent ? t.fullMoon.thisFull : t.fullMoon.nextFull} accent={fm.size === 'supermoon'}>
-              {fmtShortDate(fm.date, lang, tz)}{' '}
-              <span className={fm.size === 'supermoon' ? 'tag tag-halo' : 'tag'}>{t.fullMoon[fm.size]}</span>
-            </Row>
-            <Row label={`${t.panel.eclipse} · ${t.eclipse[ecl.kind]}`} accent={ecl.visibility !== 'none'}>
-              {fmtShortDate(ecl.peak, lang, tz)} {time(ecl.peak)}
-              <small className={ecl.visibility === 'none' ? 'row-sub dim-text' : 'row-sub'}>{t.eclipse[`visible_${ecl.visibility}`]}</small>
-            </Row>
-          </dl>
-        </Section>
+          </div>
+        </div>
 
         {/* ── ⑤ 궤도와 칭동 (자세히) ── */}
         <details className="panel-more" style={{ ['--i' as string]: 2 }}>
           <summary>
             <span>{t.panel.details}</span>
-            <span className="panel-more-peek">
-              {fmtInt(m.distanceKm, lang)} {t.units.km}
-            </span>
           </summary>
           <div className="panel-more-body">
+            {/* 오늘 하늘 */}
+            <Section title={t.panel.skyToday} index={0} className="panel-sub" sci="riseLater">
+              <DayTimeline
+                dayStart={a.dayStart}
+                dayEnd={a.dayEnd}
+                now={now}
+                moonUp={a.moonUp}
+                sunUp={a.sunUp}
+                civilLight={a.civilLight}
+                tz={tz}
+                lang={lang}
+                t={t}
+              />
+              <div className="triad">
+                <div>
+                  <span className="label">{t.panel.moonrise}</span>
+                  <span className="val">{time(e.moonrise)}</span>
+                </div>
+                <div>
+                  <span className="label">{t.panel.transit}</span>
+                  <span className="val">
+                    {time(e.moonTransit)}
+                    {a.moonTransitAltitude !== null && <small> {a.moonTransitAltitude.toFixed(0)}°</small>}
+                  </span>
+                </div>
+                <div>
+                  <span className="label">{t.panel.moonset}</span>
+                  <span className="val">{time(e.moonset)}</span>
+                </div>
+              </div>
+              <p className="sun-line">
+                <span className="sun-line-label">{t.panel.sunLine}</span>
+                <span>
+                  {t.panel.sunrise} <b>{time(e.sunrise)}</b>
+                </span>
+                <span>
+                  {t.panel.sunset} <b>{time(e.sunset)}</b>
+                </span>
+                <span>
+                  {t.panel.civilDusk} <b>{time(e.civilDusk)}</b>
+                </span>
+              </p>
+            </Section>
+
+            {/* 다가오는 달 */}
+            <Section title={t.panel.upcoming} index={1} className="panel-sub" sci="eclipses">
+              <ol className="phases" aria-label={t.panel.nextPhases}>
+                {a.quarters.map((q) => (
+                  <li key={q.date.getTime()} className={q.phase === 'full' && fm.size === 'supermoon' ? 'is-super' : undefined}>
+                    <MoonGlyph
+                      size={22}
+                      illumination={{ new: 0, firstQuarter: 0.5, full: 1, lastQuarter: 0.5 }[q.phase]}
+                      waxing={q.phase === 'firstQuarter'}
+                      limbAngle={place.lat < 0 ? (q.phase === 'firstQuarter' ? 270 : 90) : undefined}
+                    />
+                    <span className="label">{t.quarter[q.phase]}</span>
+                    <span className="val">{fmtShortDate(q.date, lang, tz)}</span>
+                  </li>
+                ))}
+              </ol>
+              <dl className="upcoming-list">
+                <Row label={fm.isCurrent ? t.fullMoon.thisFull : t.fullMoon.nextFull} accent={fm.size === 'supermoon'}>
+                  {fmtShortDate(fm.date, lang, tz)}{' '}
+                  <span className={fm.size === 'supermoon' ? 'tag tag-halo' : 'tag'}>{t.fullMoon[fm.size]}</span>
+                </Row>
+                <Row label={`${t.panel.eclipse} · ${t.eclipse[ecl.kind]}`} accent={ecl.visibility !== 'none'}>
+                  {fmtShortDate(ecl.peak, lang, tz)} {time(ecl.peak)}
+                  <small className={ecl.visibility === 'none' ? 'row-sub dim-text' : 'row-sub'}>{t.eclipse[`visible_${ecl.visibility}`]}</small>
+                </Row>
+              </dl>
+            </Section>
+
+
             <DistanceGauge
               distanceKm={m.distanceKm}
               perigeeKm={a.orbit.perigee.distanceKm}
@@ -221,6 +234,10 @@ export default function InfoPanel() {
               <Row label={t.panel.distance}>
                 {fmtInt(m.distanceKm, lang)}
                 <span className="unit">{t.units.km}</span>
+              </Row>
+              <Row label={t.panel.age}>
+                {fmtFixed(m.ageDays, 1, lang)}
+                {t.units.days}
               </Row>
               <Row label={t.panel.apparentSize}>{m.apparentDiameterDeg.toFixed(3)}°</Row>
               <Row label={`${t.panel.azimuth} / ${t.panel.altitude}`}>

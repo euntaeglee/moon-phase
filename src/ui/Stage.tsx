@@ -159,16 +159,18 @@ const NAV_ICONS = {
 export function StageNav() {
   const t = useT()
   const stage = useApp((s) => s.stage)
-  const setStage = useApp((s) => s.setStage)
+  const dest = useApp((s) => s.dest)
+  const go = useApp((s) => s.go)
   type Key = keyof typeof NAV_ICONS
   const items: { key: Key; label: string; sub: string; go: () => void }[] = [
-    { key: 'globe', label: t.stages.globe, sub: t.stages.globeSub, go: () => setStage('globe') },
-    // 지도에서 누르면 하강 연출로
-    { key: 'ground', label: t.stages.ground, sub: t.stages.groundSub, go: () => setStage(useApp.getState().stage === 'map' ? 'descent' : 'ground') },
-    { key: 'moon', label: t.stages.moon, sub: t.stages.moonSub, go: () => useApp.getState().goMoon() },
+    // 어디서 누르든 카메라가 그 자리로 날아감 (사이 단계는 연출로 이어 감)
+    { key: 'globe', label: t.stages.globe, sub: t.stages.globeSub, go: () => go('globe') },
+    { key: 'ground', label: t.stages.ground, sub: t.stages.groundSub, go: () => go('ground') },
+    { key: 'moon', label: t.stages.moon, sub: t.stages.moonSub, go: () => go('moon') },
   ]
-  const current: Key = stage === 'ground' || stage === 'descent' || stage === 'map' ? 'ground' : stage === 'lunar' ? 'moon' : 'globe'
-  const busy = stage === 'intro' || stage === 'descent'
+  // 날아가는 중엔 목적지를 미리 켜 둠
+  const current: Key = dest ?? (stage === 'ground' || stage === 'descent' || stage === 'map' ? 'ground' : stage === 'lunar' ? 'moon' : 'globe')
+  const busy = stage === 'intro' || stage === 'descent' || dest !== null
   return (
     <nav className="stage-nav" aria-label={t.stages.nav}>
       {items.map((it) => {
@@ -176,7 +178,7 @@ export function StageNav() {
         // 지도에 있을 땐 '지표면'을 눌러 내려갈 수 있게 (현재 표시는 하되 누를 수 있음)
         const pressable = !busy && (!on || stage === 'map')
         return (
-          <button key={it.key} className={`stage-nav-btn${on ? ' is-on' : ''}${on && pressable ? ' is-go' : ''}`} aria-current={on ? 'page' : undefined} disabled={!pressable && !on} onClick={() => pressable && it.go()}>
+          <button key={it.key} className={`stage-nav-btn${on ? ' is-on' : ''}${on && pressable ? ' is-go' : ''}`} aria-current={on ? 'page' : undefined} disabled={busy && !on} onClick={() => pressable && it.go()}>
             <svg viewBox="0 0 24 24" aria-hidden>
               {NAV_ICONS[it.key]}
             </svg>

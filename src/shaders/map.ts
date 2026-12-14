@@ -858,6 +858,8 @@ export const beamFrag = /* glsl */ `
   uniform float uOpacity;
   uniform float uDashed;
   uniform float uLength;
+  uniform float uFlow;   // >0: 빛 알갱이가 달 쪽으로 흘러감 (눈높이 길)
+  uniform float uDash;   // 점선 간격(m)
   varying vec2 vUv;
   varying vec3 vWorld;
   ${FOG}
@@ -867,7 +869,12 @@ export const beamFrag = /* glsl */ `
     float glow = ((across) * (across));
     float along = pow(1.0 - vUv.x, 1.4) * smoothstep(0.0, 0.01, vUv.x);
     float a = (glow * 0.5 + core * 1.1) * along * uOpacity;
-    if (uDashed > 0.5) a *= step(0.5, fract(vUv.x * uLength / 60.0));
+    if (uDashed > 0.5) a *= step(0.5, fract(vUv.x * uLength / uDash));
+    if (uFlow > 0.0) {
+      float w = 0.5 + 0.5 * sin(vUv.x * uLength * 0.25 - uFlow * 2.2);
+      a *= 0.45 + 1.1 * w * w * w * w;
+      a *= 0.25 + 0.75 * smoothstep(0.0, 0.05, vUv.x); // 발밑은 은은하게 — 멀리 갈수록 또렷
+    }
     gl_FragColor = vec4(fog(uColor, vWorld) * a, a);
     #include <colorspace_fragment>
   }
