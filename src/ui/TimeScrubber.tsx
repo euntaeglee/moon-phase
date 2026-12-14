@@ -14,10 +14,18 @@ import MoonGlyph from './MoonGlyph'
 
 const DAY = 86400e3
 const SPAN = 15 * DAY
-/** 마지막(30일/초)은 태양계 보기 전용 */
-const SPEEDS = [1, 60, 3600, 6 * 3600, 86400, 30 * 86400]
+/** 재생 속도 (초당 진행 초). 라벨은 i18n scrub.speeds 같은 순서. 마지막(30일/초)은 태양계 보기 전용 */
+const SPEEDS = [1, 60, 600, 3600, 6 * 3600, 86400, 30 * 86400]
+const HOUR = 3
+/** 단계별 고를 수 있는 속도 (SPEEDS 인덱스) */
+const SETS = {
+  // 지구본 = 서울 상공 정지위성 시점: 해·달·궤도·별이 하루 한 바퀴 지구 둘레를 돎 → 1시간/초(15°/초, 하루 24초)까지만
+  globe: [0, 1, 2, HOUR],
+  sky: [0, 1, HOUR, 4, 5],
+  fast: [0, 1, HOUR, 4, 5, 6],
+}
 
-export default function TimeScrubber({ className = '', autoplay = false, fast = false }: { className?: string; autoplay?: boolean; fast?: boolean }) {
+export default function TimeScrubber({ className = '', autoplay = false, fast = false, globe = false }: { className?: string; autoplay?: boolean; fast?: boolean; globe?: boolean }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
@@ -42,18 +50,18 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
   /* ── 재생 ── */
   // 자동 재생(지구본 첫 화면): 1시간=1초 — 낮밤 경계가 천천히 지나가고 달이 궤도를 따라 움직이는 게 보이게. 사용자가 건드리지 않고 떠나면 실시간으로 되돌림
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const [speedIdx, setSpeedIdx] = useState(2)
+  const [speedIdx, setSpeedIdx] = useState(HOUR)
   const [playing, setPlaying] = useState(autoplay && !reduced)
   const touched = useRef(false)
   // 태양계: 행성 공전이 보이게 30일/초로 재생, 나오면 1일/초로
-  const nSpeeds = fast ? SPEEDS.length : SPEEDS.length - 1
+  const set = fast ? SETS.fast : globe ? SETS.globe : SETS.sky
   useEffect(() => {
     if (fast) {
       setSpeedIdx(SPEEDS.length - 1)
       if (!reduced) setPlaying(true)
-    } else setSpeedIdx((i) => (i === SPEEDS.length - 1 ? 2 : i))
+    } else setSpeedIdx((i) => (set.includes(i) ? i : HOUR))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fast, reduced])
+  }, [fast, globe, reduced])
   // 되감는 중에 사라지면(지구본을 떠남) 그 자리에 멈추지 않고 실시간으로
   const rewinding = useRef(false)
   useEffect(() => {
@@ -213,7 +221,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
         className="scrub-speed"
         onClick={() => {
           touched.current = true
-          setSpeedIdx((i) => (i + 1) % nSpeeds)
+          setSpeedIdx((i) => set[(set.indexOf(i) + 1) % set.length])
         }}
         aria-label={`${t.scrub.speedLabel}: ${t.scrub.speeds[speedIdx]}`}
       >

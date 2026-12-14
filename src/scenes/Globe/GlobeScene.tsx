@@ -131,11 +131,7 @@ function useSky(time: number) {
   const month = Math.floor(time / SIDEREAL_MS)
   const orbit = useMemo(() => moonOrbitEqd(new Date(month * SIDEREAL_MS), 192, 0), [month])
   const spin = -gastRad(new Date(time))
-  // 시간을 돌리는 동안 화면 좌표는 그 순간의 자전각(spin0)으로 고정된 관성 좌표 — 해·달·궤도·별은 멈춘 하늘에 그대로,
-  // 지구만 자전각만큼 돈다 → 달은 궤도선을 따라 공전, 지구 낮 면과 달 밝은 면이 늘 같은 해를 향함. 실시간이면 spin0 = spin(지구 정면 그대로)
-  const spin0 = useRef(spin)
-  if (live) spin0.current = spin
-  return { sky, orbit, spin, spin0: spin0.current, live, skyTime: key }
+  return { sky, orbit, spin, live, skyTime: key }
 }
 
 /** 시뮬레이션 시각 → 구름 흐름 시간(일). 부동소수 정밀도를 위해 10년 주기로 접음 */
@@ -1328,10 +1324,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
 }
 
 function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
-  const { sky, orbit, spin0, spin, skyTime } = useSky(time)
-  // 지구 몸체(ECEF) → 화면(관성, spin0 시점) 좌표: Y축으로 (spin0 − spin) 회전 = 지구 그룹의 회전
-  const fix = spin0 - spin
-  const fixV = (v: THREE.Vector3) => v.applyAxisAngle(Y_AXIS, fix)
+  const { sky, orbit, spin, skyTime } = useSky(time)
   const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -1354,41 +1347,40 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
   }, [gl])
 
   const k = ORBIT_R / MEAN_MOON_R
-  // 지구 몸체 좌표의 해 방향 — 지구·구름·대기 셰이더는 몸체 법선을 씀 (지구 그룹이 fix만큼 회전)
-  // 해 방향 하나로 지구·달·태양을 모두 비춤 (화면 = spin0 시점 관성 좌표).
-  // 지구는 돌리지 않고 내 위치가 늘 정면 → 시간을 돌리는 동안 지구의 낮/밤은 재생 시작 순간 그대로(자전을 뺀 저속 촬영),
-  // 해·달·궤도·별은 그 지구 둘레에 멈춘 하늘 — 달은 궤도선을 따라 공전하고 위상은 해와의 각도대로. 실시간이면 실제와 동일
-  const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
-  const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
+  // 서울(내 위치) 상공 정지위성 시점 = 지구 고정 좌표(ECEF). 지구는 멈춰 있고 내 위치가 정면, 낮/밤 경계가 하루 한 바퀴 지나감.
+  // 해·달·궤도선·별은 하루 한 바퀴 지구 둘레를 돎(지상에서 보는 뜨고 짐), 달은 그 궤도선 위에서 한 달에 한 바퀴 공전.
+  // 해 방향 하나로 지구·달·태양을 모두 비춤 → 지구 낮 면과 달 밝은 면이 늘 같은 해를 향함
+  const sun = useMemo(() => v3(globeToThree(sky.sun)), [sky])
+  const moonPos = useMemo(() => v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k), [sky, k])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   // 궤도면 법선(화면 좌표) — 첫 구도에서 궤도를 충분히 위/아래에서 보게 해 달이 지구 뒤로 숨지 않게
   const orbitN = useMemo(() => {
     const a = orbitPts[0]
     const b = orbitPts[Math.floor(orbitPts.length / 4)]
-    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin0)
-  }, [orbitPts, spin0])
+    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin)
+  }, [orbitPts, spin])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
   // 직하점: 지구 위에서 달·해 바로 아래
-  // 직하점도 같은 화면 좌표 (고정된 지구 위에서 해·달 바로 아래)
-  const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
-  const subSolar = useMemo(() => fixV(v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon))), [sky, fix])
+  // 직하점: 지구 위에서 해·달 바로 아래
+  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
+  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
   // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
   const moonBasis = useMemo(() => {
     const ax = moonAxesEcef(new Date(skyTime))
-    const f = (v: Vec3) => fixV(v3(globeToThree(v)))
+    const f = (v: Vec3) => v3(globeToThree(v))
     return new THREE.Matrix4().makeBasis(f(ax.X), f(ax.P), f(ax.Y).negate())
-  }, [skyTime, fix])
+  }, [skyTime])
 
   return (
     <>
-      {/* 별·은하수는 달 궤도와 같은 관성 좌표 */}
-      <group rotation-y={spin0}>
+      {/* 별·은하수·궤도선은 관성 좌표 → 지구 고정 화면에선 항성시만큼 돌려 놓음 (하루 한 바퀴) */}
+      <group rotation-y={spin}>
         <SkyField reducedMotion={reducedMotion} />
       </group>
       <Meteors reducedMotion={reducedMotion} />
       {/* 태양: 실제 방향, 아주 멀리 (지구에 가리면 가려짐) */}
       <Sun dir={sun} />
-      {/* 지구(고정): 내 위치가 늘 정면 — 시간을 돌려도 지구는 멈춰 있고 달이 궤도선을 따라 돈다 */}
+      {/* 지구(고정): 내 위치가 늘 정면 — 해·달·별이 그 둘레를 돈다 */}
       <group>
         <Earth sun={sun} time={time} mask={mask ?? null} maps={maps} onPick={onPick} />
         <Clouds sun={sun} time={time} maps={maps} />
@@ -1397,7 +1389,7 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
         <Pin normal={pinN} reducedMotion={reducedMotion} />
       </group>
-      <group rotation-y={spin0}>
+      <group rotation-y={spin}>
         <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
       <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} />

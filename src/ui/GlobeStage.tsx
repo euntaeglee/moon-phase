@@ -273,7 +273,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
         </InPanel>
       )}
       {/* 지구본에서도 시간 이동 — 낮밤 경계·달 직하점이 함께 움직임 */}
-      {active && <TimeScrubber className="scrub-globe" autoplay />}
+      {active && <TimeScrubber className="scrub-globe" autoplay globe />}
 
       <Legend className="globe-legend">
         <li><i className="lg-pin" />{t.globe.legendPin}</li>
