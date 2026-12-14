@@ -1159,3 +1159,10 @@ dl { margin: 0; }
 /* 조작 안내는 첫 조작 뒤 사라짐 */
 .globe-hint { transition: opacity 1.2s var(--ease); }
 .globe-hint.is-done { opacity: 0; pointer-events: none; }
+
+/* 모바일 3차 (실기기): iOS Safari에서 100dvh는 툴바가 펼쳐진 기준이라 실제 화면보다 짧음 → 고정 요소(독·시트)와 기준이 어긋나 타임라인이 떠 보였음.
+   앱 전체를 화면에 고정해 같은 기준으로. 상단은 상태바(테마색 --ink-0)와 같은 색으로 이어지게 */
+@media (max-width: 860px) {
+  .app { position: fixed; inset: 0; height: auto; }
+  .topbar { background: var(--ink-0); padding-top: 10px; }
+}
