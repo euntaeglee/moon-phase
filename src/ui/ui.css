@@ -1343,7 +1343,12 @@ dl { margin: 0; }
   .sky-now { padding-top: 26px; }
 }
 @media (max-width: 860px) {
-  .panel { border-top: 0; background: var(--ink-0); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  /* 시트도 반투명 검정 딤 — 글자가 읽히게 진하게 + 강한 블러로 뒤 장면은 빛만 은은히 */
+  .panel {
+    border-top: 0;
+    background: color-mix(in srgb, var(--ink-0) 74%, transparent);
+    backdrop-filter: blur(28px) saturate(0.85) brightness(0.8); -webkit-backdrop-filter: blur(28px) saturate(0.85) brightness(0.8);
+  }
   .sky-now-where { display: none; }
   .sky-now { padding-top: 10px; }
   .panel-head { padding: 18px 20px 14px; }
@@ -1354,3 +1359,12 @@ dl { margin: 0; }
 .sky-now-where { font: 500 11px/1 var(--font-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--moon-dim); }
 :lang(ko) .sky-now-where { font: 500 12.5px/1.2 var(--font-body); letter-spacing: 0.02em; text-transform: none; }
 .panel-section h3 { font: 600 12.5px/1 var(--font-body); letter-spacing: 0.01em; text-transform: none; color: var(--moon); margin-bottom: 14px; }
+/* 모바일: 반투명 시트가 펼쳐지면 그 밑의 조작부·라벨(타임라인·독·카드·지명)은 숨김 — 장면 빛만 비치고 글자와 겹치지 않게 */
+@media (max-width: 860px) {
+  .dock, .scrub, .scrub-globe, .ground-controls, .ground-nav, .map-labels, .globe-labels, .moon-marker, .moon-arrow, .map-card, .lunar-card, .globe-stage > .picker {
+    transition: opacity 0.35s var(--ease);
+  }
+  .app:has(.panel:not(.panel-closed)) :is(.dock, .scrub, .scrub-globe, .ground-controls, .ground-nav, .map-labels, .globe-labels, .moon-marker, .moon-arrow, .map-card, .lunar-card, .globe-stage > .picker) {
+    opacity: 0 !important; pointer-events: none !important;
+  }
+}
