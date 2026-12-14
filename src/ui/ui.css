@@ -481,8 +481,8 @@ dl { margin: 0; }
   position: fixed; inset: 0; z-index: 20;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px;
   padding: 24px;
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 1.4s, backdrop-filter 1.4s ease;
+  /* 흐림 필터(backdrop/filter)는 쓰지 않음 — iOS Safari가 글자 둘레를 사각 레이어로 따로 그려 네모 칸이 보였음 */
+  transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 1.4s;
 }
 /* 어두운 막 — 가운데가 살짝 밝아 문구 뒤에 달무리 같은 빛 */
 .intro::before {
@@ -490,35 +490,38 @@ dl { margin: 0; }
   background:
     radial-gradient(42% 30% at 50% 50%, var(--halo-soft), transparent 70%),
     var(--ink-0);
-  opacity: 0.8;
-  transition: opacity 1.4s ease;
+  opacity: 0.88;
 }
-.intro-out { opacity: 0; visibility: hidden; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); }
-.intro-q { margin: 0; display: grid; gap: 12px; text-align: center; font: 300 clamp(22px, 3.2vw, 40px)/1.35 var(--font-display-ko); color: var(--moon); text-wrap: balance; }
-.intro-q-en { font: italic 400 clamp(24px, 3.4vw, 44px)/1.3 var(--font-display); }
-/* 줄마다: 흐릿한 빛 → 또렷한 글자로 떠오르고, 그다음 달빛처럼 은은히 숨쉼 */
+.intro-out { opacity: 0; visibility: hidden; }
+/* 두 줄 고정 — 줄마다 줄바꿈 금지, 글자 크기는 화면 폭에 맞춤 (가장 긴 줄 ≈ 16.5em) */
+.intro-q {
+  margin: 0; display: grid; gap: 0.45em; text-align: center; white-space: nowrap;
+  font: 300 clamp(16px, 5.2vw, 40px)/1.35 var(--font-display-ko); color: var(--moon);
+}
+.intro-q-en { font: italic 400 clamp(16px, 4.6vw, 42px)/1.3 var(--font-display); }
+/* 줄마다: 빛만 먼저 번지고(글자는 투명) → 글자가 차오르며 또렷 → 달빛처럼 은은히 숨쉼. 필터 없이 text-shadow만 */
 .intro-q span {
   display: block;
   animation:
-    intro-glow-in 1.6s calc(0.2s + var(--i) * 0.7s) cubic-bezier(0.2, 0.7, 0.2, 1) both,
-    intro-breathe 3.2s calc(1.8s + var(--i) * 0.7s) ease-in-out infinite;
+    intro-glow-in 1.8s calc(0.2s + var(--i) * 0.7s) cubic-bezier(0.2, 0.7, 0.2, 1) both,
+    intro-breathe 3.2s calc(2s + var(--i) * 0.7s) ease-in-out infinite;
 }
-.intro-q span:last-child { color: var(--halo); }
+.intro-q span:last-child { --c: var(--halo); }
 @keyframes intro-glow-in {
-  0% { opacity: 0; filter: blur(14px); letter-spacing: 0.18em; transform: translateY(10px); text-shadow: 0 0 40px var(--halo); }
-  60% { opacity: 1; filter: blur(1px); text-shadow: 0 0 28px var(--halo), 0 0 60px var(--halo-soft); }
-  100% { opacity: 1; filter: blur(0); letter-spacing: 0.02em; transform: none; text-shadow: 0 0 18px var(--halo-soft), 0 0 42px var(--halo-soft); }
+  0% { opacity: 0; color: transparent; transform: translateY(8px); text-shadow: 0 0 22px var(--halo); }
+  45% { opacity: 1; color: transparent; text-shadow: 0 0 14px var(--halo), 0 0 40px var(--halo-soft); }
+  100% { opacity: 1; color: var(--c, var(--moon)); transform: none; text-shadow: 0 0 18px var(--halo-soft), 0 0 42px var(--halo-soft); }
 }
 @keyframes intro-breathe {
-  0%, 100% { text-shadow: 0 0 18px var(--halo-soft), 0 0 42px var(--halo-soft); }
-  50% { text-shadow: 0 0 22px var(--halo-soft), 0 0 70px var(--halo-soft), 0 0 2px color-mix(in srgb, var(--halo) 40%, transparent); }
+  0%, 100% { color: var(--c, var(--moon)); text-shadow: 0 0 18px var(--halo-soft), 0 0 42px var(--halo-soft); }
+  50% { color: var(--c, var(--moon)); text-shadow: 0 0 22px var(--halo-soft), 0 0 70px var(--halo-soft); }
 }
 .intro-line { width: 56px; height: 1px; background: var(--halo); opacity: 0.55; transform-origin: center; box-shadow: 0 0 10px var(--halo); animation: intro-load 3.2s 0.4s var(--ease) both; }
 @keyframes intro-load { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 0.55; } }
-/* 사라질 때: 빛으로 번지며 위로 은은하게 */
-.intro-out .intro-q { transform: translateY(-14px); filter: blur(6px); transition: transform 1.4s cubic-bezier(0.4, 0, 0.2, 1), filter 1.4s ease; }
+/* 사라질 때: 위로 은은하게 떠오르며 흐려짐 (필터 없이) */
+.intro-out .intro-q { transform: translateY(-14px); transition: transform 1.4s cubic-bezier(0.4, 0, 0.2, 1); }
 .intro-out .intro-line { opacity: 0; transition: opacity 0.6s ease; }
-@media (prefers-reduced-motion: reduce) { .intro-q span, .intro-line { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .intro-q span, .intro-line { animation: none; } .intro-q span:last-child { color: var(--halo); } }
 
 @keyframes fade-in { from { opacity: 0; } }
 

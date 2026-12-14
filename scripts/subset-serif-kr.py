@@ -24,7 +24,7 @@ OUT = ROOT / "public/assets/fonts/noto-serif-kr-subset.woff2"
 
 
 def collect_chars() -> set[str]:
-    files = [ROOT / "src/i18n/ko.ts", *ROOT.glob("src/content/**/ko/*")]
+    files = [ROOT / "src/i18n/ko.ts", *ROOT.glob("src/content/**/ko/*"), *ROOT.glob("src/content/**/ko.ts")]
     chars: set[str] = set()
     for f in files:
         if f.is_file():
