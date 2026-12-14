@@ -24,7 +24,7 @@ const MoonStage = lazy(() => import('./ui/MoonStage'))
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
 const LANDED_HOLD_MS = 150
 
-/** URL에 위치가 있으면 인트로 뒤 바로 하늘(ground)로, 없으면 지구본으로 */
+/** 공유 URL에 위치가 있으면 인트로 뒤 바로 하늘(ground)로, 아니면 지구본으로 (기억한 위치는 지구본 핀) */
 function useUrlState(): 'globe' | 'ground' {
   const [after] = useState<'globe' | 'ground'>(() => {
     const u = parseUrlState(window.location.search)
@@ -36,7 +36,8 @@ function useUrlState(): 'globe' | 'ground' {
     else if (saved) s.setPlace(saved.lat, saved.lon, saved.name)
     if (u.t !== undefined) s.setFixedTime(u.t)
     if (u.lang) s.setLang(u.lang)
-    return hasPlace || saved ? 'ground' : 'globe'
+    // 첫 화면은 늘 지구본(기억한 위치는 핀으로만) — 공유 링크로 왔을 때만 바로 그 하늘로
+    return hasPlace ? 'ground' : 'globe'
   })
   return after
 }
