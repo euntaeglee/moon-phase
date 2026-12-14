@@ -1319,10 +1319,16 @@ export const pointCloudFrag = /* glsl */ `
     // ── 빛의 움직임 (점들이 멈춰 있지 않게)
     // ① 숨쉬기: 점마다 다른 박자로 천천히 밝아졌다 어두워짐
     b *= 0.62 + 0.38 * (0.5 + 0.5 * sin(uTime * (0.6 + vRand * 1.4) + vRand * 60.0));
-    // ② 스캔: 눈 자리에서 빛의 고리가 바깥으로 퍼져 나감 (약 20초마다, 라이다 훑기처럼)
-    float front = mod(uTime * 70.0, 1400.0);
-    float wave = exp(-(((vDist - front) / 28.0) * ((vDist - front) / 28.0))) + 0.5 * exp(-(((vDist - front + 40.0) / 70.0) * ((vDist - front + 40.0) / 70.0))) * step(vDist, front);
-    if (kind < 7.5 || kind > 9.5) b *= 1.0 + 1.2 * wave * (1.0 - smoothstep(900.0, 1400.0, front));
+    // ② 스캔: 눈 자리에서 빛의 고리가 바깥으로 퍼져 나감 — 고리 3개가 시차를 두고 이어져 늘 은은하게 흐름
+    //    (한 번 번쩍이고 20초 비는 대신, 약한 고리 + 지나간 자리의 잔광이 끊이지 않게)
+    float scan = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float front = mod(uTime * 55.0 + float(i) * 400.0, 1200.0);
+      float x = (vDist - front) / 34.0;
+      float tail = exp(-max(front - vDist, 0.0) / 110.0) * step(vDist, front);
+      scan += (exp(-x * x) + 0.3 * tail) * (1.0 - smoothstep(650.0, 1200.0, front));
+    }
+    if (kind < 7.5 || kind > 9.5) b *= 1.0 + 0.7 * scan;
     // ③ 차오르는 빛: 벽·윤곽·나무를 따라 빛의 띠가 천천히 위로 올라감
     if (kind < 1.5 || kind > 9.5 || (kind > 5.5 && kind < 7.5)) {
       float band = 0.5 + 0.5 * sin(vWorld.y * 0.12 - uTime * 0.9 + (vWorld.x + vWorld.z) * 0.004);

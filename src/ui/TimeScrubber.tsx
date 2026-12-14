@@ -54,10 +54,12 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     } else setSpeedIdx((i) => (i === SPEEDS.length - 1 ? 2 : i))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fast, reduced])
+  // 되감는 중에 사라지면(지구본을 떠남) 그 자리에 멈추지 않고 실시간으로
+  const rewinding = useRef(false)
   useEffect(() => {
     if (!autoplay) return
     return () => {
-      if (!touched.current) useApp.getState().setFixedTime(null)
+      if (!touched.current || rewinding.current) useApp.getState().setFixedTime(null)
     }
   }, [autoplay])
   const raf = useRef(0)
@@ -128,7 +130,8 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
   // 지금으로: 띡 건너뛰지 않고 시간이 빠르게 감겨 돌아옴 (달·하늘이 함께 움직임)
   const nowAnim = useRef(0)
   useEffect(() => () => cancelAnimationFrame(nowAnim.current), [])
-  const toNow = () => {
+  /** home: 다 감기면 지구본도 내 자리 구도로 ('지금' 버튼). 출발하며 감을 땐 카메라는 여정에 맡김 */
+  const toNow = (home = true) => {
     touched.current = true
     setPlaying(false)
     cancelAnimationFrame(nowAnim.current)
@@ -136,8 +139,9 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     const goHome = useApp.getState().goHome
     if (from === null || reduced) {
       setFixedTime(null)
-      return goHome()
+      return home && goHome()
     }
+    rewinding.current = true
     const gapH = Math.abs(Date.now() - from) / 3600e3
     const dur = Math.min(1600, 600 + Math.log10(gapH + 1) * 450)
     const t0 = performance.now()
@@ -147,14 +151,24 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
       // 진행 중에도 '지금'은 계속 흐르므로 매 프레임 현재 시각을 목표로
       // 시간이 다 감기면 지구본도 내 자리 구도로 (지구 자전이 멈춘 뒤라 목표가 흔들리지 않음)
       if (k >= 1) {
+        rewinding.current = false
         setFixedTime(null)
-        return goHome()
+        return home && goHome()
       }
       setFixedTime(from + (Date.now() - from) * e)
       nowAnim.current = requestAnimationFrame(step)
     }
     nowAnim.current = requestAnimationFrame(step)
   }
+
+  // 외부 요청('지표면'으로 출발 등) — 카메라는 건드리지 않고 시간만 감음
+  const nowId = useApp((s) => s.nowId)
+  const seenNow = useRef(nowId)
+  useEffect(() => {
+    if (nowId === seenNow.current) return
+    seenNow.current = nowId
+    toNow(false)
+  }, [nowId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── 공유 ── */
   const [copied, setCopied] = useState(false)
@@ -248,7 +262,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
       </div>
 
       {/* 지금: 실시간이면 '살아 있는' 표시, 시간을 옮겼으면 눈에 띄는 돌아오기 버튼 */}
-      <button className={`scrub-now${live ? ' is-live' : ''}`} onClick={toNow} title={live ? t.time.live : undefined}>
+      <button className={`scrub-now${live ? ' is-live' : ''}`} onClick={() => toNow()} title={live ? t.time.live : undefined}>
         {live ? (
           <i className="scrub-now-dot" aria-hidden />
         ) : (

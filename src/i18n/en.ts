@@ -2,7 +2,7 @@ import type { Dict } from './ko'
 
 const en: Dict = {
   meta: {
-    title: 'MOON — The Moon in My Sky',
+    title: 'LUNA — The Moon in My Sky',
     tagline: 'Right now, in your sky',
     langName: 'English',
   },
@@ -217,6 +217,14 @@ const en: Dict = {
     copied: 'Link copied',
     shareTitle: 'The Moon in my sky',
     range: '±15 days',
+  },
+  coach: {
+    title: 'A quick look around',
+    dismiss: 'Tap anywhere to close',
+    pin: { title: 'You are here', sub: 'Tap the globe to pick another place' },
+    time: { title: 'Turn time', sub: 'Drag to watch the Moon wax and wane' },
+    nav: { title: 'Change your view', sub: 'Drop to the surface to see your own sky — or walk on the Moon' },
+    sci: { title: 'Moon science', sub: 'Why does the Moon change shape? 10 short stories' },
   },
   intro: { loading: 'Computing your sky', question: ['Did you know that for half of every month,', 'the Moon is missing from the night sky?'] },
   credits: 'Computed with astronomy-engine · Lunar calendar: KASI',

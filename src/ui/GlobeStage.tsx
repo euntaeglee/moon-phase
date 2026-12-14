@@ -118,6 +118,8 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   }, [webgl, active, place.lat, place.lon])
 
   const enter = useCallback(() => {
+    // 내려가는 하늘은 늘 '지금' — 돌려 둔 시간은 출발하며 감겨 돌아옴
+    useApp.getState().rewindNow()
     // 지도 단계는 보여 주지 않음 (사용자 결정 2026-12-14) — 내려가는 길은 늘 지표면까지 이어지는 여정
     if (!useApp.getState().dest) {
       useApp.setState({ dest: 'ground' })

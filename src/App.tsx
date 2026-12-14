@@ -14,6 +14,7 @@ import { useClock } from './ui/hooks'
 import GlobeStage, { loadGlobeScene } from './ui/GlobeStage'
 import InfoPanel from './ui/InfoPanel'
 import Intro from './ui/Intro'
+import Coach, { shouldCoach } from './ui/Coach'
 import type { MapMode } from './scenes/Map/MapScene'
 import { hasWebGL } from './ui/GlobeStage'
 import { Hero, HorizonStrip, StageNav, TopBar } from './ui/Stage'
@@ -133,6 +134,11 @@ export default function App() {
   const toGlobe = useCallback(() => setStage('globe'), [setStage])
   const toDescent = useCallback(() => setStage('descent'), [setStage])
   const scienceOpen = useApp((s) => s.science !== null)
+  // 첫 방문 안내: 인트로가 끝나고 처음 자리 잡은 화면(지구본 또는 공유 링크의 지표면)에서 한 번
+  const [coach, setCoach] = useState(shouldCoach)
+  const endCoach = useCallback(() => setCoach(false), [])
+  const dest = useApp((s) => s.dest)
+  const showCoach = coach && !scienceOpen && !dest && (stage === 'globe' || stage === 'ground')
   const showGround = !showGlobe && !mapActive && stage !== 'intro' && stage !== 'lunar'
 
   return (
@@ -163,6 +169,7 @@ export default function App() {
       )}
       <InfoPanel />
       {scienceOpen && Science && <Science />}
+      {showCoach && <Coach onDone={endCoach} />}
       {stage === 'intro' && <Intro ready={introReady} onDone={finishIntro} />}
     </div>
   )

@@ -27,7 +27,7 @@ export function TopBar() {
       <div className="topbar-left">
         <div className="wordmark">
           <MoonGlyph size={18} illumination={m.illumination} limbAngle={m.limbAngle} earthshine={0.12} />
-          <span>MOON</span>
+          <span>LUNA</span>
         </div>
         <div className="place">
           <span className="place-name">{placeDisplayName(place, t.location.default) ?? t.location.unnamed}</span>

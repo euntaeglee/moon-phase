@@ -48,6 +48,9 @@ export interface AppState {
   /** '지금' 버튼 — 지구본이 선택한 위치의 처음 구도로 돌아옴 (값이 바뀔 때마다 한 번) */
   homeId: number
   goHome: () => void
+  /** '지금으로' 되감기 요청 — 떠 있는 타임라인이 시간을 빠르게 감아 실시간으로 (값이 바뀔 때마다 한 번) */
+  nowId: number
+  rewindNow: () => void
   /** 지도·지표면 씬이 미리 다 준비된 위치 (지구본이 내려가기 전 기다림) */
   mapReadyAt: { lat: number; lon: number } | null
   setMapReady: (at: { lat: number; lon: number }) => void
@@ -104,6 +107,10 @@ export const useApp = create<AppState>((set, get) => ({
   dest: null,
   homeId: 0,
   goHome: () => set({ homeId: get().homeId + 1 }),
+  nowId: 0,
+  rewindNow: () => {
+    if (get().fixedTime !== null) set({ nowId: get().nowId + 1 })
+  },
   mapReadyAt: null,
   setMapReady: (at) => set({ mapReadyAt: at }),
   goMoon: () => get().go('moon'),
@@ -113,6 +120,8 @@ export const useApp = create<AppState>((set, get) => ({
     const at = spotOf(stage)
     if (at === to && stage !== 'map') return
     set({ dest: to })
+    // 지표면으로 갈 땐 늘 '지금' 하늘로 — 돌려 둔 시간은 출발하면서 감겨 돌아옴
+    if (to === 'ground') get().rewindNow()
     // 안전장치: 연출이 어디서 끊겨도 버튼이 영영 잠기지 않게
     setTimeout(() => {
       if (get().dest === to) set({ dest: null })

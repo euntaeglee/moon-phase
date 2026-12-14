@@ -4,7 +4,7 @@
  */
 const ko = {
   meta: {
-    title: 'MOON — 지금 내 하늘의 달',
+    title: 'LUNA — 지금 내 하늘의 달',
     tagline: '지금, 당신의 하늘에서',
     langName: '한국어',
   },
@@ -221,6 +221,14 @@ const ko = {
     copied: '링크를 복사했어요',
     shareTitle: '지금 내 하늘의 달',
     range: '±15일',
+  },
+  coach: {
+    title: '이렇게 둘러보세요',
+    dismiss: '아무 곳이나 누르면 닫혀요',
+    pin: { title: '지금 당신의 자리', sub: '지구본을 눌러 다른 곳을 골라도 돼요' },
+    time: { title: '시간을 돌려 보세요', sub: '끌면 달이 차고 기울어요' },
+    nav: { title: '보는 자리 바꾸기', sub: '지표면으로 내려가 내 하늘의 달을 보고, 달 위도 걸어 봐요' },
+    sci: { title: '달의 과학', sub: '달은 왜 모양이 바뀔까 — 10가지 이야기' },
   },
   intro: { loading: '하늘을 계산하는 중', question: ['한 달의 반은 밤하늘에 달이', '보이지 않는다는 것을 알고 계셨나요?'] },
   credits: '계산 astronomy-engine · 음력 한국천문연구원(KASI)',

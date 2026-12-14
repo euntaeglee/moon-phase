@@ -40,7 +40,9 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
     n++
   }
   // 면 밀도(점/m²): 가까이 촘촘 → 거리 제곱으로 성기게 (화면 밀도가 비슷하게)
-  const dens = (d: number, base: number) => base * Math.min(1, Math.max(0.007, (60 / Math.max(d, 1)) ** 2))
+  // 눈 둘레(약 350 m 안)는 더 촘촘히 — 가까운 곳이 비어 보이지 않게 (30 m 안 2.2배 → 350 m에서 1배)
+  const nearMul = (d: number) => 1 + 1.2 * (1 - Math.min(1, Math.max(0, (d - 30) / 320)))
+  const dens = (d: number, base: number) => base * nearMul(d) * Math.min(1, Math.max(0.007, (60 / Math.max(d, 1)) ** 2))
   const dist = (x: number, z: number) => Math.hypot(x - eye.x, z - eye.z)
   let nearest = Infinity
   const count = (area: number, d: number, base: number) => {
@@ -79,7 +81,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
             const top = vt[e0] > 0.5 && vt[e1] > 0.5
             if (!vertical && !top) continue
             const len = Math.hypot(vx[e1] - vx[e0], vy[e1] - vy[e0], vz[e1] - vz[e0])
-            const per = 2.2 * Math.min(1, Math.max(0.05, 60 / Math.max(d, 1)))
+            const per = 2.2 * nearMul(d) * Math.min(1, Math.max(0.05, 60 / Math.max(d, 1)))
             const m = Math.floor(len * per) + (rnd() < len * per - Math.floor(len * per) ? 1 : 0)
             for (let i = 0; i < m; i++) {
               const t = rnd()
@@ -125,7 +127,7 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
         const d = dist(x, z)
         if (d > 1500) continue
         nearest = Math.min(nearest, d)
-        const m = Math.round(Math.max(8, Math.min(520, 520 * (35 / Math.max(d, 35)) ** 2)) * (0.8 + 0.4 * sd))
+        const m = Math.round(Math.max(8, Math.min(520, 520 * (35 / Math.max(d, 35)) ** 2)) * nearMul(d) * (0.8 + 0.4 * sd))
         const wide = 0.8 + 0.45 * ((sd * 7.13) % 1), tall = 0.85 + 0.35 * ((sd * 3.71) % 1)
         const cy = (2.4 + (5.7 - 2.4) * tall) * sc
         const rot = sd * Math.PI * 2
@@ -164,9 +166,14 @@ export function buildPointCloud(tiles: TileGeoms[], eye: { x: number; z: number;
     }
   }
 
-  // ── 바탕 땅: 눈 둘레 고리 (가까울수록 촘촘)
+  // ── 바탕 땅: 눈 둘레 고리 (가까울수록 촘촘) + 가까운 땅(2~220 m)을 한 겹 더 — 발밑 근처가 비어 보이지 않게
   for (let i = 0; i < 25_000; i++) {
     const r = 3 * Math.pow(600, rnd())
+    const a = rnd() * Math.PI * 2
+    add(eye.x + Math.sin(a) * r, 0.02, eye.z - Math.cos(a) * r, 0, 1, 0, PK.ground)
+  }
+  for (let i = 0; i < 24_000; i++) {
+    const r = 2 * Math.pow(110, rnd())
     const a = rnd() * Math.PI * 2
     add(eye.x + Math.sin(a) * r, 0.02, eye.z - Math.cos(a) * r, 0, 1, 0, PK.ground)
   }
