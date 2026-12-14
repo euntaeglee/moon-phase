@@ -134,7 +134,8 @@ export function MonthsDiagram({ now, sci, resetId }: DiagramProps) {
   const e = (((ma - sunDir) / DEG) % 360 + 360) % 360
   return (
     <div className="sd sd-two">
-      <svg viewBox="0 0 420 300" className="sd-svg" role="img" aria-label={c.hint}>
+      {/* 지구가 궤도 위쪽(해 기준 −62°)까지 가고 달 궤도(r 46)도 그 위로 나가므로 그만큼 위를 포함 */}
+      <svg viewBox="0 -120 420 420" className="sd-svg" role="img" aria-label={c.hint}>
         <circle cx={sx} cy={sy} r={16} className="sd-sun" />
         <path d={`M${sx + Math.cos(a0) * R} ${sy + Math.sin(a0) * R} A${R} ${R} 0 0 1 ${sx + Math.cos(a0 + 0.62) * R} ${sy + Math.sin(a0 + 0.62) * R}`} className="sd-orbit" />
         {/* 먼 별 방향 (고정) */}
@@ -201,8 +202,9 @@ export function RiseLaterDiagram({ now, place, lang, sci }: DiagramProps) {
         )}
         {series.map((s, i) =>
           i % 2 === 0 ? (
-            <text key={i} x={x(i)} y={H - 10} className="sd-axis" textAnchor="middle">
-              {fmtShortDate(s.day, lang, place.tz)}
+            // 첫 칸만 월/일, 나머지는 날짜 숫자만 (좁은 화면에서 겹치거나 잘리지 않게)
+            <text key={i} x={x(i)} y={H - 10} className="sd-axis" textAnchor={i === 0 ? 'start' : 'middle'}>
+              {i === 0 ? `${zonedParts(s.day, place.tz).month}/${zonedParts(s.day, place.tz).day}` : zonedParts(s.day, place.tz).day}
             </text>
           ) : null,
         )}
