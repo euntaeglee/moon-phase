@@ -12,27 +12,14 @@ const DURATION = 3400
 export default function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
-  const [, setK] = useState(0)
   const [leaving, setLeaving] = useState(false)
   const animDone = useRef(false)
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
+  // 읽을 시간이 지나면 끝 (매 프레임 React 갱신 없이 타이머 하나 — 인트로 동안 메인 스레드를 비워 둠)
   useEffect(() => {
-    if (reduced) {
-      setK(1)
-      animDone.current = true
-      return
-    }
-    let raf = 0
-    const t0 = performance.now()
-    const step = (now: number) => {
-      const x = Math.min(1, (now - t0) / DURATION)
-      setK(x)
-      if (x < 1) raf = requestAnimationFrame(step)
-      else animDone.current = true
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
+    const id = window.setTimeout(() => (animDone.current = true), reduced ? 0 : DURATION)
+    return () => window.clearTimeout(id)
   }, [reduced])
 
   // 애니메이션 끝 + 준비 완료 → 퇴장
@@ -59,7 +46,8 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
     <div className={leaving ? 'intro intro-out' : 'intro'} role="status" aria-live="polite" aria-label={t.intro.loading}>
       <p className={`intro-q intro-q-${lang}`}>
         {t.intro.question.map((line, i) => (
-          <span key={i} style={{ ['--i' as string]: i }}>
+          // data-t: 같은 글자로 만든 고정 빛 레이어(::before) — 투명도만 움직여 컴포지터에서 부드럽게
+          <span key={i} data-t={line} style={{ ['--i' as string]: i }}>
             {line}
           </span>
         ))}
