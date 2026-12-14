@@ -1,22 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- 색은 src/styles/global.css 토큰과 동일: --ink-0 #04060b, --ink-2 #13203a, --moon #ece8dc, --halo #f4e6b8 -->
+  <!-- 앱 아이콘(scripts/build-icons.py 'real')의 단순화판 — 탭 크기에서도 읽히는 초승달 + 옅은 지구조 원반 + 달무리.
+       색은 global.css 토큰과 동일: ink-0 #04060b, ink-2 #13203a, moon #ece8dc, halo #f4e6b8 (XML 주석엔 이중 하이픈 금지) -->
   <defs>
-    <radialGradient id="sky" cx="50%" cy="38%" r="70%">
+    <radialGradient id="sky" cx="50%" cy="40%" r="72%">
       <stop offset="0" stop-color="#13203a"/>
       <stop offset="1" stop-color="#04060b"/>
     </radialGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0.55" stop-color="#f4e6b8" stop-opacity="0.14"/>
+    <radialGradient id="glow" cx="66%" cy="36%" r="50%">
+      <stop offset="0" stop-color="#f4e6b8" stop-opacity="0.32"/>
       <stop offset="1" stop-color="#f4e6b8" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="lit" x1="1" y1="0" x2="0.2" y2="1">
+      <stop offset="0" stop-color="#fbf4e2"/>
+      <stop offset="1" stop-color="#d9d2bf"/>
+    </linearGradient>
     <mask id="crescent">
       <rect width="64" height="64" fill="#000"/>
-      <circle cx="32" cy="32" r="17" fill="#fff"/>
-      <circle cx="41" cy="27" r="15.5" fill="#000"/>
+      <circle cx="32" cy="32" r="22" fill="#fff"/>
+      <!-- 명암선이 오른쪽 위를 향해 기울어진 초승달 -->
+      <circle cx="25.4" cy="35.8" r="21.6" fill="#000"/>
     </mask>
   </defs>
   <rect width="64" height="64" rx="14" fill="url(#sky)"/>
-  <circle cx="32" cy="32" r="26" fill="url(#glow)"/>
-  <circle cx="32" cy="32" r="17" fill="#ece8dc" fill-opacity="0.035" stroke="#ece8dc" stroke-opacity="0.14" stroke-width="0.8"/>
-  <rect width="64" height="64" fill="#ece8dc" mask="url(#crescent)"/>
+  <circle cx="34" cy="30" r="30" fill="url(#glow)"/>
+  <circle cx="32" cy="32" r="22" fill="#7ea0d6" fill-opacity="0.07"/>
+  <rect width="64" height="64" fill="url(#lit)" mask="url(#crescent)"/>
 </svg>
