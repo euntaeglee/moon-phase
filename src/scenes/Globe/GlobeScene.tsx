@@ -51,6 +51,8 @@ const MEAN_MOON_R = 384_400 / EARTH_RADIUS_KM
 const MOON_R = 0.15
 const SHELL = 1.06
 const CAM_DIST = 9.4
+/** 화면 높이 대비 궤도 아래 끝까지의 거리 계수 (CAM_DIST에서 0.354H) */
+const FIT_K = 3.35
 /** 가장 먼 거리 — 여기서 더 축소하면 태양계 */
 const MAX_DIST = 16
 const OUT_WHEEL = 520
@@ -837,7 +839,10 @@ function CameraRig({ homeId = 0, target: targetLocal, rot = 0, orbitN, reducedMo
   const target = targetW.current
   const { camera, size, gl } = useThree()
   // 세로 화면에선 가로 시야가 좁으니 뒤로 물러나 지구본 전체가 보이게
-  const startDist = CAM_DIST * Math.max(1, 0.9 / (size.width / size.height))
+  // 높이가 낮은 화면(노트북·가로 태블릿)에선 하단 타임라인·독(≈170px)이 차지하는 몫이 커서 궤도 아래쪽 달 라벨이 겹침 → 그만큼 뒤로
+  // (ViewOffset이 중심을 7% 올림: 달 아래 끝 ≈ 0.43H + FIT_K·H/거리 + 라벨 45px ≤ H − 125px)
+  const fitDist = FIT_K / Math.max(0.25, 0.57 - 170 / size.height)
+  const startDist = Math.min(MAX_DIST * 0.95, Math.max(CAM_DIST * Math.max(1, 0.9 / (size.width / size.height)), fitDist))
   const anim = useRef<Anim | null>(null)
   const first = useRef(true)
   const diving = useRef(false)

@@ -13,7 +13,7 @@ import { hasWebGL } from './GlobeStage'
 import TimeScrubber from './TimeScrubber'
 import { BeaconInner } from './Beacon'
 import { TexEarth, phaseSun } from './science/TexSphere'
-import { InPanel, usePanelSlot } from './panelSlot'
+import { InPanel, StageCredits, usePanelSlot } from './panelSlot'
 
 const MoonScene = lazy(() => import('../scenes/Moon/MoonScene'))
 
@@ -147,7 +147,7 @@ export default function MoonStage() {
         </div>
         </InPanel>
         <TimeScrubber />
-        <p className="ground-attr">{t.moonwalk.note}</p>
+        <StageCredits>{t.moonwalk.note}</StageCredits>
       </div>
     </section>
   )

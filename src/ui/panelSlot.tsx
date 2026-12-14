@@ -6,10 +6,18 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 export const PANEL_SLOT_ID = 'panel-slot'
-export function usePanelSlot(): HTMLElement | null {
+/** 패널 맨 아래 출처 자리 — 단계별 데이터 출처(지형·지도·날씨·모델)를 계산 출처 옆에 모음 */
+export const PANEL_CREDITS_ID = 'panel-credits'
+export function usePanelSlot(id: string = PANEL_SLOT_ID): HTMLElement | null {
   const [el, setEl] = useState<HTMLElement | null>(null)
-  useEffect(() => setEl(document.getElementById(PANEL_SLOT_ID)), [])
+  useEffect(() => setEl(document.getElementById(id)), [id])
   return el
+}
+
+/** 단계 화면의 데이터 출처 — 화면 위(타임라인·독 사이)에 끼우지 않고 패널 출처 줄로 */
+export function StageCredits({ children }: { children: ReactNode }) {
+  const slot = usePanelSlot(PANEL_CREDITS_ID)
+  return slot ? createPortal(<p className="credits">{children}</p>, slot) : null
 }
 
 /** 패널 자리가 있으면 그리로, 없으면 제자리에 */

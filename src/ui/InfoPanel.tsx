@@ -10,7 +10,7 @@ import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { DayTimeline, DistanceGauge, LibrationDial } from './graphics'
 import { useAlmanacNow, useMoonNow } from './hooks'
 import MoonGlyph from './MoonGlyph'
-import { PANEL_SLOT_ID } from './panelSlot'
+import { PANEL_CREDITS_ID, PANEL_SLOT_ID } from './panelSlot'
 import { type ReactNode, useEffect, useRef } from 'react'
 
 function Row({ label, children, accent }: { label: ReactNode; children: ReactNode; accent?: boolean }) {
@@ -149,7 +149,9 @@ export default function InfoPanel() {
         <h2 className="eyebrow">{t.panel.title}</h2>
         <span className="panel-summary" aria-hidden>
           <MoonGlyph size={14} illumination={m.illumination} limbAngle={m.limbAngle} />
-          {t.phase[m.phase]} · {fmtFixed(m.illumination * 100, 0, lang)}% · {up ? `${dir} ${fmtSignedDeg(m.horizon.altitude, 0)}` : t.panel.belowHorizon}
+          <span className="panel-summary-text">
+            {t.phase[m.phase]} · {fmtFixed(m.illumination * 100, 0, lang)}% · {up ? `${dir} ${fmtSignedDeg(m.horizon.altitude, 0)}` : t.panel.belowHorizon}
+          </span>
         </span>
         <button
           className="icon-btn"
@@ -332,7 +334,9 @@ export default function InfoPanel() {
             </button>
           </div>
         </details>
-        <p className="credits">{t.credits}</p>
+        <div id={PANEL_CREDITS_ID} className="credits-slot">
+          <p className="credits">{t.credits}</p>
+        </div>
       </div>
     </aside>
   )

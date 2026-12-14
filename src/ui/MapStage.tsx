@@ -17,7 +17,7 @@ import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 import { choosePlace } from './LocationPicker'
 import MoonGlyph from './MoonGlyph'
 import TimeScrubber from './TimeScrubber'
-import { InPanel, usePanelSlot } from './panelSlot'
+import { InPanel, StageCredits, usePanelSlot } from './panelSlot'
 import Legend from './Legend'
 import { BeaconInner } from './Beacon'
 import { PRESETS, type WeatherHour, fetchWeather, weatherAt } from '../data/weather'
@@ -30,6 +30,9 @@ export function prefetchMap(origin: Origin) {
   loadMapScene().catch(() => {})
   import('../scenes/Map/useTiles').then((m) => m.prefetchTiles(origin)).catch(() => {})
 }
+
+/** 숨김 상태의 시간 단위 (ms) */
+const HIDDEN_TICK = 600_000
 
 /** 핀을 원점에서 이보다 멀리 옮기면 원점을 다시 잡는다 (타일 영역 밖) */
 const REORIGIN_M = 5000
@@ -59,7 +62,8 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
-  const now = useApp((s) => s.now)
+  // 숨겨 둔 동안(지구본 자동 재생 중 미리 준비)엔 시간을 10분 단위로만 받음 — 매 프레임 보이지 않는 3D 트리를 다시 그리지 않게
+  const now = useApp((s) => (mode === 'hidden' ? Math.floor(s.now / HIDDEN_TICK) * HIDDEN_TICK : s.now))
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
   const slot = usePanelSlot()
   const dest = useApp((s) => s.dest)
@@ -357,7 +361,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               <span ref={fovRef} className="ground-fov-num" />
             </p>
           </div>
-          <p className="ground-attr">{t.ground.attribution}</p>
+          <StageCredits>{t.ground.attribution}</StageCredits>
         </div>
       )}
 

@@ -294,9 +294,20 @@ dl { margin: 0; }
   .panel-head::before { content: ''; position: absolute; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); }
   .panel-closed .panel-summary { display: flex; }
   .panel-body { padding-bottom: calc(32px + var(--safe-b)); }
+  /* 접힌 시트 한 줄: 제목은 줄바꿈 없이, 요약은 넘치면 말줄임 */
+  .panel-head .eyebrow { white-space: nowrap; flex: none; }
+  .panel-summary { min-width: 0; overflow: hidden; }
+  .panel-summary-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* 좁은 폰: 접힌 시트 제목 자간을 줄이고, 아주 좁으면 요약만 · 상단바는 '달의 과학' 아이콘만 */
+@media (max-width: 430px) {
+  .panel-closed .panel-head .eyebrow { letter-spacing: 0.1em; }
+  .panel-closed .panel-summary { margin-left: 14px; }
 }
 
 .credits { margin: 8px 0 0; font: 10.5px/1.5 var(--font-body); color: var(--moon-dim); opacity: 0.7; }
+.credits-slot { display: flex; flex-direction: column; gap: 2px; }
+.credits-slot .credits + .credits { margin-top: 0; }
 
 /* ───────── 보는 자리 전환 (지구본 · 지표면 · 달) — 상단 가운데, 사이트의 축 ───────── */
 .stage-nav {
@@ -760,7 +771,11 @@ dl { margin: 0; }
 .ground-wx-sub { color: var(--moon-dim); }
 .ground-fov { margin: 0; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; min-width: 5ch; }
 .ground-fov-num { font: 400 14px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--halo); }
-.ground-attr { position: absolute; left: 28px; right: 28px; bottom: calc(8px + var(--safe-b)); margin: 0; font: 9.5px/1 var(--font-body); color: var(--moon-dim); opacity: 0.5; text-align: center; }
+/* 하단 스크림 — 낮·흐린 하늘, 밝은 도시 불빛·달 표면 위에서도 타임라인·독이 읽히게 */
+.ground-hud::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--safe-b) + 120px); pointer-events: none;
+  background: linear-gradient(to top, color-mix(in srgb, var(--ink-0) 78%, transparent) 0%, color-mix(in srgb, var(--ink-0) 55%, transparent) 45%, transparent 100%);
+}
 
 /* 타임 스크러버 (PLAN §2.8) — 한 줄: 재생 · 속도 · 시각 · 트랙 · 지금 · 공유 */
 .scrub {
@@ -833,7 +848,6 @@ dl { margin: 0; }
   .ground-wx { gap: 3px; }
   .ground-wx .eyebrow { display: none; }
   .ground-wx-val { font-size: 12px; }
-  .ground-attr { left: 12px; right: 12px; bottom: 3px; font-size: 8px; opacity: 0.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ground-hud .scrub, .lunar-stage .scrub { bottom: calc(18px + var(--safe-b)); }
   .scrub { left: 8px; right: 8px; bottom: 16px; padding: 8px 10px; gap: 8px; flex-wrap: wrap; border-radius: 18px; }
   .scrub-track { order: 10; flex-basis: 100%; }
@@ -1144,13 +1158,11 @@ dl { margin: 0; }
 .globe-stage, .map-stage, .lunar-stage { --safe-b: calc(env(safe-area-inset-bottom, 0px) + var(--dock-h)); }
 .scrub { bottom: calc(2px + var(--safe-b)); }
 .scrub-globe { bottom: calc(2px + var(--safe-b)); }
-.ground-attr { bottom: calc(-14px + var(--safe-b)); }
 @media (max-width: 860px) {
   :root { --dock-h: 62px; --sheet-bar: 60px; }
   .dock { right: 0; padding: 0 10px; }
   .dock .stage-nav { width: 100%; max-width: 440px; }
   .scrub-globe { top: auto; left: 10px; right: 10px; }
-  .ground-attr { bottom: calc(-10px + var(--safe-b)); }
   /* 모바일 상단: 한 줄 타이틀바 — 시계는 타임라인에 있으니 숨김, 달의 과학은 글자까지 */
   .topbar { flex-wrap: nowrap; padding: 12px 14px; gap: 10px; }
   .topbar-left { gap: 12px; min-width: 0; }
@@ -1194,3 +1206,15 @@ dl { margin: 0; }
 }
 
 .lunar-earth-arrow { will-change: transform, opacity; }
+
+/* 아주 좁은 폰(≤360) — 위 모바일 규칙들보다 뒤에 와야 이김 */
+@media (max-width: 360px) {
+  .panel-closed .panel-head .eyebrow { display: none; }
+  .panel-closed .panel-summary { margin-left: 0; }
+  .topbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .topbar-left { gap: 10px; }
+  .place { padding-left: 10px; }
+  .sci-open span { display: none !important; }
+  .sci-open { padding: 6px !important; }
+  .scrub-now { padding: 7px 10px; }
+}
