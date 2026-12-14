@@ -280,12 +280,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
         </button>
       )}
 
-      {mode === 'map' && !journey && (
-        <div ref={pushRef} className="globe-near map-near" aria-hidden>
-          <span>{touchDevice ? t.map.pushTouch : t.map.push}</span>
-          <i />
-        </div>
-      )}
 
       {mode === 'map' && !journey && (
         <>

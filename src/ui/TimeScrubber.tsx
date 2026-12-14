@@ -90,6 +90,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
   )
   const dragging = useRef(false)
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    cancelAnimationFrame(nowAnim.current)
     touched.current = true
     dragging.current = true
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -114,10 +115,27 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     setPlaying(false)
   }
 
+  // 지금으로: 띡 건너뛰지 않고 시간이 빠르게 감겨 돌아옴 (달·하늘이 함께 움직임)
+  const nowAnim = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(nowAnim.current), [])
   const toNow = () => {
     touched.current = true
     setPlaying(false)
-    setFixedTime(null)
+    cancelAnimationFrame(nowAnim.current)
+    const from = useApp.getState().fixedTime
+    if (from === null || reduced) return setFixedTime(null)
+    const gapH = Math.abs(Date.now() - from) / 3600e3
+    const dur = Math.min(1600, 600 + Math.log10(gapH + 1) * 450)
+    const t0 = performance.now()
+    const step = (ts: number) => {
+      const k = Math.min(1, (ts - t0) / dur)
+      const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2
+      // 진행 중에도 '지금'은 계속 흐르므로 매 프레임 현재 시각을 목표로
+      if (k >= 1) return setFixedTime(null)
+      setFixedTime(from + (Date.now() - from) * e)
+      nowAnim.current = requestAnimationFrame(step)
+    }
+    nowAnim.current = requestAnimationFrame(step)
   }
 
   /* ── 공유 ── */
@@ -149,6 +167,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
         className="icon-btn scrub-btn"
         onClick={() => {
           touched.current = true
+          cancelAnimationFrame(nowAnim.current)
           setPlaying((p) => !p)
         }}
         aria-label={playing ? t.scrub.pause : t.scrub.play}

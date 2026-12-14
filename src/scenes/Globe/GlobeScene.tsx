@@ -93,6 +93,10 @@ export interface GlobeFlight {
   kind: 'in' | 'out' | 'moon' | 'moonOut'
   /** 여정 중 — 물러나는 비행을 짧게 */
   fast?: boolean
+  /** moon: 지구 표면 근처(지도에서 막 올라온 자리)에서 바로 달로 — 멈춤 없이 이어지게 */
+  fromSurface?: boolean
+  /** moonOut: 달에서 곧장 핀 위 대기권까지 가속하며 (이어서 지도·하강) */
+  toPin?: boolean
   id: number
 }
 
@@ -466,7 +470,7 @@ function Moon({ pos, sun, basis, onClick }: { pos: THREE.Vector3; sun: THREE.Vec
     [],
   )
   // 머티리얼을 직접 만들어 넘김 — JSX uniforms 프롭은 복사돼서, 나중에 받은 지도가 셰이더에 안 들어감
-  const mat = useMemo(() => new THREE.ShaderMaterial({ vertexShader: moonVert, fragmentShader: moonFrag, uniforms }), [uniforms])
+  const mat = useMemo(() => new THREE.ShaderMaterial({ vertexShader: moonVert, fragmentShader: moonFrag, uniforms, transparent: true }), [uniforms])
   useEffect(() => () => mat.dispose(), [mat])
   uniforms.uSun.value.copy(sun)
   // 위상각(지구에서 본 해–달) → 초승·그믐일수록 지구조가 셈
@@ -749,6 +753,8 @@ function PlaceLabels({ els, sizeKey, pin, pinEl, rot = 0 }: { els: RefObject<(HT
       }
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
       el.style.opacity = vis > 0.02 ? vis.toFixed(2) : '0'
+      // 보이는 도시 이름만 누를 수 있게 (눌러서 그 도시 선택)
+      if (p.kind === 'city') el.style.pointerEvents = vis > 0.4 ? 'auto' : 'none'
     }
   })
   return null
@@ -803,6 +809,8 @@ interface Anim {
   track?: (a: Anim) => void
   /** 시선을 늦게 돌림 (달에서 나올 때) */
   lookLate?: boolean
+  /** 끝에 지구 표면 가까이까지 내려가도 됨 (지구를 비켜 가는 최소 반지름을 끝에서 풂) */
+  land?: boolean
 }
 
 /** 달 비행 끝에서 달 중심까지 거리 (달 반지름 배수) — 달이 화면을 거의 채움 */
@@ -873,6 +881,12 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       const done = () => doneRef.current?.('moon')
       const m = moonRef.current
       if (c) c.minDistance = 0.01
+      if (flight.fromSurface && c) {
+        // 지도에서 하늘로 빠져나온 그 자리(핀 위)에서 시작 — 축소하던 속도 그대로 달로
+        camera.position.copy(target.clone().normalize().multiplyScalar(FLY_OUT_FROM))
+        c.target.set(0, 0, 0)
+        c.update()
+      }
       const side = camera.position.clone().sub(m).normalize()
       const to = m.clone().addScaledVector(side, MOON_R * MOON_NEAR)
       if (reducedMotion) {
@@ -886,8 +900,9 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
         from: camera.position.clone(),
         to,
         t: 0,
-        dur: THREE.MathUtils.clamp(1.6 + camera.position.distanceTo(m) * 0.12, 1.9, 2.8),
-        ease: easeInOutQuint,
+        dur: flight.fromSurface ? 3.0 : THREE.MathUtils.clamp(1.6 + camera.position.distanceTo(m) * 0.12, 1.9, 2.8),
+        // 이어지는 비행이면 빠르게 출발해 달 앞에서 감속 (정지 → 출발 멈칫 없음)
+        ease: flight.fromSurface ? easeOutCubic : easeInOutQuint,
         done,
         lookFrom: (c?.target ?? new THREE.Vector3()).clone(),
         lookTo: m.clone(),
@@ -906,7 +921,7 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       const to = tiltedDir(target).multiplyScalar(startDist)
       const side = to.clone().sub(m).normalize()
       const from = m.clone().addScaledVector(side, MOON_R * MOON_NEAR)
-      const done = () => doneRef.current?.('moonOut')
+      const done = () => doneRef.current?.(flight.toPin ? 'in' : 'moonOut')
       if (reducedMotion || !c) {
         camera.position.copy(to)
         c?.target.set(0, 0, 0)
@@ -918,6 +933,13 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       camera.position.copy(from)
       c.target.copy(m)
       c.update()
+      if (flight.toPin) {
+        // 달에서 곧장 핀 위로: 천천히 떠나 점점 빨라지며 대기권으로 (끝 속도 그대로 지도·하강으로 이어짐)
+        diving.current = true
+        const pinTo = target.clone().normalize().multiplyScalar(FLY_IN_DIST)
+        anim.current = { from, to: pinTo, t: 0, dur: 3.2, ease: (t) => t * t * (0.4 + 0.6 * t), lookFrom: m.clone(), lookTo: target.clone().normalize(), done, land: true }
+        return
+      }
       anim.current = { from, to, t: 0, dur: flight.fast ? 2.3 : 3.4, ease: easeInOutQuint, lookFrom: m.clone(), lookTo: new THREE.Vector3(), lookLate: true, done }
       return
     }
@@ -1145,7 +1167,8 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       a.track?.(a)
       // 직선 경로, 지구(반지름 1)를 뚫지 않게 바깥으로 밀어냄
       const p = a.from.clone().lerp(a.to, e)
-      if (p.length() < 1.25) p.setLength(1.25)
+      const minR = a.land ? THREE.MathUtils.lerp(1.25, a.to.length(), THREE.MathUtils.smoothstep(e, 0.75, 1)) : 1.25
+      if (p.length() < minR) p.setLength(minR)
       camera.position.copy(p)
       // 시선: 달로 갈 땐 먼저 달로 돌아가고, 나올 땐 달을 잠시 보며 물러난 뒤 천천히 지구로
       const le = a.lookLate ? easeInOutCubic(THREE.MathUtils.clamp((a.t - 0.12) / 0.7, 0, 1)) : 1 - (1 - Math.min(1, a.t * 1.6)) ** 3

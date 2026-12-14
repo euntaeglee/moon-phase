@@ -12,7 +12,7 @@ import TimeScrubber from './TimeScrubber'
 import LocationPicker, { choosePlace } from './LocationPicker'
 import { InPanel, usePanelSlot } from './panelSlot'
 import Legend from './Legend'
-import { PLACES } from '../data/places'
+import { PLACES, type PlaceLabel } from '../data/places'
 
 export const loadGlobeScene = () => import('../scenes/Globe/GlobeScene')
 const GlobeScene = lazy(loadGlobeScene)
@@ -42,6 +42,8 @@ export const loadMapStage = () => import('./MapStage')
 /** 줌으로 들어갈 때 화면 중심이 핀에서 이만큼(°) 넘게 떨어져 있으면 중심을 새 위치로 */
 /** 화면 중심이 선택한 위치에서 이보다 멀면 중심을 새 위치로 (확대한 바로 그 자리로 내려감) */
 const DIVE_REPICK_DEG = 1
+/** 지구본을 누른 자리가 도시에서 이만큼(°) 안이면 그 도시를 선택 */
+const CITY_SNAP_DEG = 0.9
 
 interface GlobeStageProps {
   active?: boolean
@@ -72,15 +74,22 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   const [diving, setDiving] = useState(false)
   const slot = usePanelSlot()
   const flightId = useRef(0)
-  const touch = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
 
   useEffect(() => {
     if (!returnId) return
     setDiving(false)
     // 달 걷기에서 돌아오면 달 앞에서 물러나며 지구로
     // 여정 중이면(이어서 다른 곳으로) 물러나는 비행을 짧게
-    const fast = useApp.getState().dest !== null
-    setFlight({ kind: returnFrom === 'lunar' ? 'moonOut' : 'out', id: ++flightId.current, fast })
+    const dest = useApp.getState().dest
+    const id = ++flightId.current
+    // 여정 중이면 중간에 멈추지 않게 바로 다음 목적지로 이어 날아감
+    if (dest === 'moon' && returnFrom !== 'lunar' && webgl) {
+      setDiving(true)
+      setFlight({ kind: 'moon', id, fromSurface: true })
+    } else if (dest === 'ground' && returnFrom === 'lunar' && webgl) {
+      setDiving(true)
+      setFlight({ kind: 'moonOut', id, toPin: true })
+    } else setFlight({ kind: returnFrom === 'lunar' ? 'moonOut' : 'out', id, fast: dest !== null })
   }, [returnId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 달로 날아가기 (달을 누르거나 상단 '달') — 끝나면 달 걷기
@@ -143,6 +152,26 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
     [enter],
   )
 
+  // 도시 이름(또는 도시 점 바로 옆)을 누르면 그 도시로 — 누른 자리의 좌표가 아니라 도시 자체를 선택
+  const pickCity = useCallback((p: PlaceLabel) => choosePlace(p.lat, p.lon, useApp.getState().lang === 'ko' ? p.ko : p.en), [])
+  const pickAt = useCallback(
+    (lat: number, lon: number) => {
+      let best: PlaceLabel | null = null
+      let bestD = CITY_SNAP_DEG
+      for (const p of PLACES) {
+        if (p.kind !== 'city') continue
+        const d = angularDistance({ lat, lon }, p)
+        if (d < bestD) {
+          bestD = d
+          best = p
+        }
+      }
+      if (best) pickCity(best)
+      else choosePlace(lat, lon)
+    },
+    [pickCity],
+  )
+
   const label = placeDisplayName(place, t.location.default) ?? fmtLatLon(place.lat, place.lon)
   const fallback = (
     <div className="globe-fallback" ref={() => onReady?.()}>
@@ -159,7 +188,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
               time={now}
               place={place}
               labels={labels}
-              onPick={(lat, lon) => choosePlace(lat, lon)}
+              onPick={pickAt}
               onReady={onReady}
               reducedMotion={reducedMotion}
               active={active}
@@ -179,7 +208,13 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
       {webgl && (
         <div className="globe-labels" aria-hidden>
           {PLACES.map((p, i) => (
-            <div key={i} ref={(el) => void (placeEls.current[i] = el)} className={`globe-place globe-place-${p.kind} globe-place-t${p.tier}`} style={{ opacity: 0 }}>
+            <div
+              key={i}
+              ref={(el) => void (placeEls.current[i] = el)}
+              className={`globe-place globe-place-${p.kind} globe-place-t${p.tier}`}
+              style={{ opacity: 0 }}
+              onClick={p.kind === 'city' ? () => pickCity(p) : undefined}
+            >
               <span>{lang === 'ko' ? p.ko : p.en}</span>
             </div>
           ))}
@@ -199,12 +234,6 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
         </p>
       )}
 
-      {webgl && (
-        <div ref={nearRef} className="globe-near" aria-hidden>
-          <span>{touch ? t.globe.pushTouch : t.globe.push}</span>
-          <i />
-        </div>
-      )}
 
       {(!slot || (active && !diving)) && (
         <InPanel slot={slot}>

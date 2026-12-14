@@ -965,7 +965,7 @@ function Rig(props: RigProps) {
   const cam = camera as THREE.PerspectiveCamera
   const enter = useRef<{ from: THREE.Vector3; fromT: THREE.Vector3; to: THREE.Vector3; t: number } | null>(null)
   /** 하강: t = 화면 진행(부드럽게 goal을 따라감), goal = 목표(버튼이면 자동 증가, 스크롤이면 사용자 입력) */
-  const descent = useRef<{ s: THREE.Vector3; c1: THREE.Vector3; c2: THREE.Vector3; e: THREE.Vector3; look0: THREE.Vector3; look1: THREE.Vector3; t: number; goal: number; auto: boolean; input: number; fov0: number; fov1: number; dir: number } | null>(null)
+  const descent = useRef<{ s: THREE.Vector3; c1: THREE.Vector3; c2: THREE.Vector3; e: THREE.Vector3; look0: THREE.Vector3; look1: THREE.Vector3; t: number; goal: number; auto: boolean; input: number; fov0: number; fov1: number; dir: number; journey?: boolean } | null>(null)
   /** 스크롤로 하강을 시작했는지 (자동 재생 대신 사용자 스크롤을 따름) */
   const scrollStart = useRef(false)
   const push = useRef({ v: 0, t: 0, near: false })
@@ -1003,7 +1003,8 @@ function Rig(props: RigProps) {
     camera.up.set(0, 1, 0)
     controls.current?.target.copy(pin)
     controls.current?.update()
-    enter.current = reducedMotion ? null : { from, fromT: pin.clone(), to, t: 0 }
+    // 여정(지표면으로)이면 지도 진입 연출 없이 그 높이에서 곧장 하강으로 이어 감 (멈칫 없음)
+    enter.current = reducedMotion || journeyRef.current === 'down' ? null : { from, fromT: pin.clone(), to, t: 0 }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enterId])
 
@@ -1030,7 +1031,7 @@ function Rig(props: RigProps) {
       const look1 = e.clone().addScaledVector(fwd, 5000)
       controls.current?.target.copy(look0)
       // 여정(상단 전환)이면 끝까지 자동으로 거슬러 오름
-      descent.current = { s: top, c1, c2, e, look0, look1, t: 1, goal: reducedMotion || journeyRef.current === 'up' ? 0 : 0.94, auto: false, input: performance.now(), fov0: 45, fov1: cam.fov, dir: -1 }
+      descent.current = { s: top, c1, c2, e, look0, look1, t: 1, goal: reducedMotion || journeyRef.current === 'up' ? 0 : 0.94, auto: false, input: performance.now(), fov0: 45, fov1: cam.fov, dir: -1, journey: journeyRef.current === 'up' }
       if (reducedMotion) descent.current.t = 0
       return
     }
@@ -1049,7 +1050,7 @@ function Rig(props: RigProps) {
     const c2 = new THREE.Vector3(e.x, 40, e.z).addScaledVector(Dh, -70)
     const look1 = e.clone().addScaledVector(D, 5000)
     const auto = reducedMotion || !scrollStart.current
-    descent.current = { s, c1, c2, e, look0, look1, t: reducedMotion ? 1 : 0, goal: reducedMotion ? 1 : scrollStart.current ? 0.06 : 0, auto, input: performance.now(), fov0: cam.fov, fov1: END_FOV, dir: 1 }
+    descent.current = { s, c1, c2, e, look0, look1, t: reducedMotion ? 1 : 0, goal: reducedMotion ? 1 : scrollStart.current ? 0.06 : 0, auto, input: performance.now(), fov0: cam.fov, fov1: END_FOV, dir: 1, journey: journeyRef.current === 'down' }
     scrollStart.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
@@ -1153,8 +1154,10 @@ function Rig(props: RigProps) {
     groundInit.current = true
     enter.current = null
     const L = look1.current
-    if (!landed.current) {
-      const e = eyeFor()
+    // 하강이 끝까지 안 갔거나(스크롤로 오르내리다 전환 등) 카메라가 공중이면 늘 눈 위치로 — 지표면에서 상공에 떠 있지 않게
+    const e0 = eyeFor()
+    if (!landed.current || Math.abs(camera.position.y - e0.y) > 3) {
+      const e = e0
       camera.position.copy(e)
       shared.uPin.value.set(e.x, e.z)
       onEye(e.x, e.z)
@@ -1173,7 +1176,8 @@ function Rig(props: RigProps) {
       const d = new THREE.Vector3()
       camera.getWorldDirection(d)
       ;[L.yaw, L.pitch] = dirYawPitch(d)
-      L.fov = cam.fov
+      L.pitch = THREE.MathUtils.clamp(L.pitch, PITCH_MIN, PITCH_MAX)
+      L.fov = THREE.MathUtils.clamp(cam.fov, FOV_MIN, FOV_MAX)
     }
     L.vy = L.vp = 0
     L.anim = null
@@ -1390,7 +1394,29 @@ function Rig(props: RigProps) {
     }
 
     const d = descent.current
-    if (mode === 'descent' && d) {
+    if (mode === 'descent' && d && d.journey) {
+      // 여정: 앞 구간의 속도를 이어받는 곡선 — 하강은 빠르게 들어와 땅 앞에서 감속, 상승은 천천히 떠나 빠르게 빠져나감
+      const DUR = d.dir > 0 ? 3.4 : 1.5
+      d.t = THREE.MathUtils.clamp(d.t + (d.dir * dt) / DUR, 0, 1)
+      if (d.dir < 0 && d.t <= 0) {
+        descent.current = null
+        onUp()
+        return
+      }
+      const u = d.t
+      const e = d.dir > 0 ? 1 - (1 - u) ** 3 : 1 - (1 - u) * (1 - u)
+      bez(d.s, d.c1, d.c2, d.e, e, camera.position)
+      look.lerpVectors(d.look0, d.look1, THREE.MathUtils.smoothstep(e, 0.22, 0.97))
+      camera.lookAt(look)
+      cam.fov = THREE.MathUtils.lerp(d.fov0, d.fov1, THREE.MathUtils.smoothstep(e, 0.3, 1))
+      cam.updateProjectionMatrix()
+      shared.uGrow.value = THREE.MathUtils.clamp((u - 0.08) / 0.62, 0, 1)
+      shared.uClear.value = 0
+      if (d.t >= 1 && !landed.current) {
+        landed.current = true
+        onLanded()
+      }
+    } else if (mode === 'descent' && d) {
       if (d.auto) d.goal = Math.min(1, d.goal + dt / DESCENT_S)
       // 스크롤을 멈추면 아주 천천히 이어서 내려감 (공중에 멈춰 있지 않게)
       // (마지막으로 민 방향으로 — 내려가던 중이면 내려가고, 오르던 중이면 오름)
@@ -1511,7 +1537,7 @@ function Rig(props: RigProps) {
     // 여정: 지구본 쪽이면 하늘로 축소, 지표면이면 진입이 끝난 뒤 바로 하강
     if (mode !== 'map') journeyFired.current = false
     if (mode === 'map' && !en && c && journeyRef.current) {
-      if (journeyRef.current === 'up' && !exited.current) zoomGoal.current = EXIT_DIST * 1.4
+      if (journeyRef.current === 'up' && !exited.current) zoomGoal.current = EXIT_DIST * 4
       if (journeyRef.current === 'down' && !journeyFired.current && onDescendAt) {
         journeyFired.current = true
         onDescendAt(c.target.x, c.target.z)
@@ -1538,7 +1564,8 @@ function Rig(props: RigProps) {
           onPush?.(near, Math.min(1, P.v / DESCEND_WHEEL))
         }
       }
-      if (dist > EXIT_DIST && !exited.current) {
+      // 지표면으로 가는 여정 중엔 높은 곳에서 시작해도 지구본으로 되돌아가지 않음
+      if (dist > EXIT_DIST && !exited.current && journeyRef.current !== 'down') {
         exited.current = true
         // 여정이면 지구본이 처음 구도로 물러나는 비행을 이어서 (스크롤이면 그 높이 그대로)
         handoff.byScroll = !journeyRef.current
@@ -1842,6 +1869,8 @@ function World(props: MapSceneProps) {
 /** ?fx=off — 후처리(블룸·SMAA·색 보정)를 끔 (실기기 문제 진단용) */
 const FX_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('fx') !== 'off'
 
+const PORTRAIT = typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+
 export default function MapScene(props: MapSceneProps) {
   const [dpr, monitor] = useAdaptiveDpr()
   return (
@@ -1863,7 +1892,8 @@ export default function MapScene(props: MapSceneProps) {
           {/* 색 보정: 살짝 대비·채도를 올려 물 빠진 느낌 없애고, 가장자리를 어둡게 모아 시선을 가운데로 */}
           <BrightnessContrast brightness={-0.01} contrast={0.12} />
           <HueSaturation saturation={0.1} />
-          <Vignette offset={0.32} darkness={0.42} />
+          {/* 세로(모바일) 화면에선 비네트가 위아래를 검은 띠처럼 누름 → 가로 화면에서만 */}
+          <Vignette offset={0.32} darkness={PORTRAIT ? 0 : 0.42} />
         </EffectComposer>
       )}
     </Canvas>

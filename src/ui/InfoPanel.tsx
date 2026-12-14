@@ -11,7 +11,7 @@ import { DayTimeline, DistanceGauge, LibrationDial } from './graphics'
 import { useAlmanacNow, useMoonNow } from './hooks'
 import MoonGlyph from './MoonGlyph'
 import { PANEL_SLOT_ID } from './panelSlot'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 
 function Row({ label, children, accent }: { label: ReactNode; children: ReactNode; accent?: boolean }) {
   return (
@@ -41,6 +41,74 @@ function Section({ title, children, index, sci, className }: { title: string; ch
   )
 }
 
+/**
+ * 모바일 하단 시트: 끌어서 열고 닫기. 머리(손잡이)는 어디서나, 본문은 맨 위로 스크롤돼 있을 때 아래로 끌면.
+ * 끄는 동안 시트가 손가락을 따라오고, 놓으면 거리·속도로 열기/닫기 결정.
+ */
+function useSheetDrag(panel: React.RefObject<HTMLElement | null>, head: React.RefObject<HTMLElement | null>, body: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = panel.current
+    if (!el) return
+    const mq = window.matchMedia?.('(max-width: 860px)')
+    let start = 0, lastY = 0, lastT = 0, vel = 0, dragging = false, fromBody = false, armed = false
+    const down = (e: PointerEvent) => {
+      if (!mq?.matches || e.pointerType === 'mouse' && e.button !== 0) return
+      const inHead = head.current?.contains(e.target as Node)
+      const inBody = body.current?.contains(e.target as Node)
+      if (!inHead && !inBody) return
+      fromBody = !inHead
+      // 본문은 맨 위에서 아래로 끌 때만 (안쪽 스크롤과 다투지 않게)
+      if (fromBody && (!useApp.getState().panelOpen || (body.current?.scrollTop ?? 0) > 0)) return
+      armed = true
+      dragging = false
+      start = lastY = e.clientY
+      lastT = performance.now()
+      vel = 0
+    }
+    const move = (e: PointerEvent) => {
+      if (!armed) return
+      const dy = e.clientY - start
+      const open = useApp.getState().panelOpen
+      if (!dragging) {
+        if (Math.abs(dy) < 8) return
+        // 본문에서 위로 끌면 그냥 스크롤
+        if (fromBody && dy < 0) return void (armed = false)
+        dragging = true
+        el.classList.add('panel-dragging')
+      }
+      const now = performance.now()
+      vel = (e.clientY - lastY) / Math.max(now - lastT, 1)
+      lastY = e.clientY
+      lastT = now
+      const off = open ? Math.max(0, dy) : Math.min(0, dy)
+      el.style.setProperty('--drag', `${off}px`)
+      if (e.cancelable) e.preventDefault()
+    }
+    const up = () => {
+      if (!armed) return
+      armed = false
+      if (!dragging) return
+      dragging = false
+      const dy = lastY - start
+      const open = useApp.getState().panelOpen
+      el.classList.remove('panel-dragging')
+      el.style.removeProperty('--drag')
+      if (open && (dy > 80 || vel > 0.5)) useApp.getState().togglePanel(false)
+      else if (!open && (dy < -40 || vel < -0.5)) useApp.getState().togglePanel(true)
+    }
+    el.addEventListener('pointerdown', down)
+    window.addEventListener('pointermove', move, { passive: false })
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    return () => {
+      el.removeEventListener('pointerdown', down)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+  }, [panel, head, body])
+}
+
 export default function InfoPanel() {
   const t = useT()
   const lang = useApp((s) => s.lang)
@@ -53,6 +121,10 @@ export default function InfoPanel() {
   const m = useMoonNow()
   const a = useAlmanacNow()
   const tz = place.tz
+  const panelRef = useRef<HTMLElement>(null)
+  const headRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useSheetDrag(panelRef, headRef, bodyRef)
 
   const time = (d: Date | null) => (d ? fmtTime(d, lang, tz) : '—')
   /** 다른 날이면 날짜도 붙인다 */
@@ -72,8 +144,8 @@ export default function InfoPanel() {
   const nextRise = !up ? a.nextMoonrise : null
 
   return (
-    <aside className={open ? 'panel' : 'panel panel-closed'} aria-label={t.panel.title}>
-      <header className="panel-head">
+    <aside ref={panelRef} className={open ? 'panel' : 'panel panel-closed'} aria-label={t.panel.title}>
+      <header ref={headRef} className="panel-head">
         <h2 className="eyebrow">{t.panel.title}</h2>
         <span className="panel-summary" aria-hidden>
           <MoonGlyph size={14} illumination={m.illumination} limbAngle={m.limbAngle} />
@@ -91,7 +163,7 @@ export default function InfoPanel() {
         </button>
       </header>
 
-      <div className="panel-body">
+      <div ref={bodyRef} className="panel-body">
         {/* ── ① 지금 내 하늘의 달 ── */}
         <section className="sky-now" aria-live="polite">
           <p className="sky-now-where">{t.panel.skyOf(placeName)}</p>

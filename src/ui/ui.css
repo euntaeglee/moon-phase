@@ -288,7 +288,12 @@ dl { margin: 0; }
     background: var(--ink-1);
   }
   .panel-head .icon-btn { display: grid; }
-  .panel-closed { transform: translateY(calc(100% - 60px - var(--safe-b))); }
+  .panel { transform: translateY(var(--drag, 0px)); }
+  .panel-closed { transform: translateY(calc(100% - 60px - var(--safe-b) + var(--drag, 0px))); }
+  .panel-dragging { transition: none; }
+  /* 손잡이: 끌어서 열고 닫는 시트임을 보여 줌 */
+  .panel-head { position: relative; touch-action: none; cursor: grab; }
+  .panel-head::before { content: ''; position: absolute; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); }
   .panel-closed .panel-summary { display: flex; }
   .panel-body { padding-bottom: calc(32px + var(--safe-b)); }
 }
@@ -332,12 +337,12 @@ dl { margin: 0; }
   position: relative;
   min-height: 0;
   overflow: hidden;
-  transition: opacity 0.7s var(--ease), visibility 0s;
+  transition: opacity 0.45s var(--ease), visibility 0s;
 }
 /* 단계 크로스페이드: 숨김 단계는 캔버스를 유지한 채 투명하게 (렌더는 씬이 멈춤) */
 .globe-stage[data-active='false'], .map-stage[data-active='false'] {
   opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity 0.7s var(--ease), visibility 0s 0.7s;
+  transition: opacity 0.45s var(--ease), visibility 0s 0.45s;
 }
 .globe-stage-diving .picker, .globe-stage-diving .globe-legend, .globe-stage-diving .globe-hint, .globe-stage-diving .globe-labels {
   pointer-events: none; animation: fade-out 0.35s var(--ease) forwards;
@@ -500,11 +505,11 @@ dl { margin: 0; }
   .globe-hint { top: 12px; left: 18px; }
   .globe-legend { display: none; }
   .globe-stage { margin-bottom: calc(60px + var(--safe-b)); }
-  .picker { left: 10px; right: 10px; width: auto; bottom: 10px; padding: 12px; gap: 8px; display: grid; grid-template-columns: 1fr auto; }
-  .picker > .eyebrow, .picker-place, .picker-privacy { display: none; }
-  .picker-search { grid-column: 1 / -1; }
-  .picker .btn-ghost, .picker .btn-primary { padding: 10px 12px; font-size: 12.5px; }
-  .picker-error { grid-column: 1 / -1; margin: 0; }
+  .globe-stage > .picker { left: 10px; right: 10px; width: auto; bottom: 10px; padding: 12px; gap: 8px; display: grid; grid-template-columns: 1fr auto; }
+  .globe-stage > .picker > .eyebrow, .globe-stage > .picker .picker-place, .globe-stage > .picker .picker-privacy { display: none; }
+  .globe-stage > .picker .picker-search { grid-column: 1 / -1; }
+  .globe-stage > .picker .btn-ghost, .globe-stage > .picker .btn-primary { padding: 10px 12px; font-size: 12.5px; }
+  .globe-stage > .picker .picker-error { grid-column: 1 / -1; margin: 0; }
 }
 
 /* ───────── MAP · DESCENT 단계 ───────── */
@@ -614,7 +619,7 @@ dl { margin: 0; }
   .map-stage { margin-bottom: calc(60px + var(--safe-b)); }
   .map-hint { top: 12px; left: 18px; }
   .map-hint .dim-text { display: none; }
-  .map-card { left: 10px; right: 10px; width: auto; bottom: 10px; padding: 12px; gap: 6px; }
+  .map-stage > .map-card { left: 10px; right: 10px; width: auto; bottom: 10px; padding: 12px; gap: 6px; }
   .map-card .eyebrow { display: none; }
   .map-card-place { font-size: 20px; }
   :lang(ko) .map-card-place { font-size: 17px; }
@@ -1063,3 +1068,13 @@ dl { margin: 0; }
 /* 세계 대도시(1등급) — 멀리서도 읽히게 조금 크고 밝게 */
 .globe-place-city.globe-place-t1 span { font-size: 12.5px; font-weight: 500; opacity: 0.95; }
 .globe-place-city.globe-place-t1::before { width: 5px; height: 5px; left: -2.5px; top: -2.5px; background: var(--halo); box-shadow: 0 0 6px var(--halo); opacity: 1; }
+
+/* 모바일: 세로 화면에선 원형 비네트가 위아래를 검게 눌러 '딤 띠'처럼 보임 → 끔. 공유 버튼도 숨김(지금 버튼에 집중) */
+@media (max-width: 860px) {
+  .map-stage::before { display: none; }
+  .scrub-share { display: none; }
+}
+
+/* 도시 이름은 눌러서 선택 (보일 때만 — 씬이 pointer-events를 켬) */
+.globe-place-city { cursor: pointer; padding: 6px 8px 6px 0; margin: -6px 0; }
+.globe-place-city:hover span { opacity: 1; color: var(--halo); }

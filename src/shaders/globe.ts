@@ -324,8 +324,11 @@ export const moonFrag = /* glsl */ `
     col = max(col, uInk1 * 0.9);
     // 밝은 면 가장자리에 아주 옅은 따뜻한 빛 번짐
     float limb = pow(1.0 - mu, 3.0) * smoothstep(-0.1, 0.4, mu0);
-    col += uHalo * limb * 0.12;
-    gl_FragColor = vec4(col, 1.0);
+    // 실루엣 안티에일리어싱: 가장자리 1~1.5픽셀을 화면 미분으로 부드럽게 녹임 (모바일 저해상도에서 테두리 계단·깜빡임 방지)
+    float ndv = dot(n, v);
+    float aa = smoothstep(0.0, max(fwidth(ndv) * 1.6, 1e-4), ndv);
+    col += uHalo * limb * 0.12 * aa;
+    gl_FragColor = vec4(col, aa);
     #include <colorspace_fragment>
   }
 `
