@@ -137,6 +137,22 @@ export default function App() {
   // 첫 방문 안내: 인트로가 끝나고 처음 자리 잡은 화면(지구본 또는 공유 링크의 지표면)에서 한 번
   const [coach, setCoach] = useState(shouldCoach)
   const endCoach = useCallback(() => setCoach(false), [])
+  // 패널 맨 아래 '둘러보기 안내 다시 보기' · 데스크톱 '?' 키
+  const coachId = useApp((s) => s.coachId)
+  useEffect(() => {
+    if (coachId) setCoach(true)
+  }, [coachId])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
+      const st = useApp.getState()
+      if (st.stage === 'globe' || st.stage === 'ground') st.replayCoach()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const dest = useApp((s) => s.dest)
   const showCoach = coach && !scienceOpen && !dest && (stage === 'globe' || stage === 'ground')
   const showGround = !showGlobe && !mapActive && stage !== 'intro' && stage !== 'lunar'

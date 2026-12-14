@@ -116,6 +116,8 @@ export default function InfoPanel() {
   const open = useApp((s) => s.panelOpen)
   const togglePanel = useApp((s) => s.togglePanel)
   const setScience = useApp((s) => s.setScience)
+  const stage = useApp((s) => s.stage)
+  const replayCoach = useApp((s) => s.replayCoach)
   const nowMs = useApp((s) => s.now)
   const now = new Date(nowMs)
   const m = useMoonNow()
@@ -337,6 +339,11 @@ export default function InfoPanel() {
         <div id={PANEL_CREDITS_ID} className="credits-slot">
           <p className="credits">{t.credits}</p>
         </div>
+        {(stage === 'globe' || stage === 'ground') && (
+          <button className="coach-again" onClick={replayCoach} aria-keyshortcuts="?">
+            {t.coach.again}
+          </button>
+        )}
       </div>
     </aside>
   )

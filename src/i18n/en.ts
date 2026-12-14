@@ -225,6 +225,7 @@ const en: Dict = {
   },
   coach: {
     title: 'A quick look around',
+    again: 'Show the quick tour again',
     dismiss: 'Tap anywhere to close',
     pin: { title: 'You are here', sub: 'Tap the globe to pick another place' },
     time: { title: 'Turn time', sub: 'Drag to watch the Moon wax and wane' },

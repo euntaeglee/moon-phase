@@ -1374,3 +1374,13 @@ dl { margin: 0; }
 .globe-stage-diving .globe-view { pointer-events: none; animation: fade-out 0.35s var(--ease) forwards; }
 @media (min-width: 861px) { .globe-view { margin-top: var(--top-h); } }
 @media (max-width: 860px) { .globe-view { top: 10px; right: 10px; } }
+/* 안내 다시 보기 — 출처 줄과 같은 톤의 글자 링크 (화면 위엔 아무것도 더하지 않음) */
+.coach-again {
+  margin: 10px 0 0; padding: 0; border: 0; background: none; cursor: pointer;
+  font: 10.5px/1.5 var(--font-body); color: var(--moon-dim); opacity: 0.7;
+  text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px;
+  transition: opacity 0.2s var(--ease), color 0.2s var(--ease);
+}
+.coach-again:hover { opacity: 1; color: var(--moon); }
+.coach-again:focus-visible { outline: 1px solid var(--halo); outline-offset: 2px; }
+@media (min-width: 861px) { .coach-again::after { content: ' (?)'; text-decoration: none; display: inline-block; margin-left: 4px; font-family: var(--font-mono); } }
