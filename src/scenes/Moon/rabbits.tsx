@@ -1,6 +1,6 @@
 /**
  * 달토끼 — 몇 마리가 저중력으로 둥실둥실 뛰어다니고(착지하면 먼지가 포물선으로 흩어짐), 쉬고, 걷는다.
- * 착지점 앞엔 떡이 담긴 절구 곁에 앉아 있는 토끼 한 마리 (옛이야기).
+ * 착지점 바로 앞엔 이쪽을 보고 앉아 있는 토끼 한 마리.
  * 모델: "Hare (animated)" by bluekiwi.dog, CC BY 4.0 (Sketchfab) — public/assets/CREDITS.md.
  *   대기·걷기·달리기 애니메이션 포함. 달빛 토끼처럼 은빛 아이보리로 색을 바꾸고, 털 느낌은 sheen으로.
  * 좌표: x = 동, y = 위, z = 남 (m). 방향 h: 진행 = (sin h, 0, −cos h) — 플레이어와 같은 규약.
@@ -258,18 +258,6 @@ export default function Rabbits({
   }, [])
 
   const res = useMemo(() => {
-    const stone = new THREE.MeshStandardMaterial({ color: TOKENS.paving, roughness: 0.85, side: THREE.DoubleSide })
-    const wood = new THREE.MeshStandardMaterial({ color: TOKENS.facadeSand, roughness: 0.75 })
-    const rice = new THREE.MeshPhysicalMaterial({ color: TOKENS.moon, roughness: 0.5, sheen: 0.6, sheenColor: new THREE.Color(TOKENS.halo) })
-    // 절구: 돌린 단면 (속이 팬 그릇)
-    const prof = [
-      [0.0, 0.0], [0.27, 0.0], [0.25, 0.12], [0.3, 0.38], [0.3, 0.44], [0.24, 0.42], [0.2, 0.18], [0.0, 0.18],
-    ].map(([x, y]) => new THREE.Vector2(x, y))
-    const mortarGeo = new THREE.LatheGeometry(prof, 36)
-    const pestleGeo = new THREE.CylinderGeometry(0.03, 0.045, 0.9, 14)
-    pestleGeo.translate(0, 0.45, 0)
-    const riceGeo = new THREE.SphereGeometry(0.2, 24, 12)
-    riceGeo.scale(1, 0.45, 1)
     const dustGeo = new THREE.BufferGeometry()
     dustGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST_MAX * 3), 3))
     dustGeo.setAttribute('alpha', new THREE.BufferAttribute(new Float32Array(DUST_MAX), 1))
@@ -281,7 +269,7 @@ export default function Rabbits({
       depthWrite: false,
       opacity: 0.9,
     })
-    return { stone, wood, rice, mortarGeo, pestleGeo, riceGeo, dustGeo, dustMat }
+    return { dustGeo, dustMat }
   }, [])
   useEffect(
     () => () => {
@@ -297,10 +285,9 @@ export default function Rabbits({
     bunnies: Bunny[]
     insts: Inst[]
     sitter: Inst | null
-    mortar: { x: number; z: number; h: number } | null
-    props: THREE.Object3D | null
+    spot: { x: number; z: number; h: number } | null
     dust: { p: Float32Array; v: Float32Array; life: Float32Array; n: number }
-  }>({ bunnies: [], insts: [], sitter: null, mortar: null, props: null, dust: { p: new Float32Array(DUST_MAX * 3), v: new Float32Array(DUST_MAX * 3), life: new Float32Array(DUST_MAX), n: 0 } })
+  }>({ bunnies: [], insts: [], sitter: null, spot: null, dust: { p: new Float32Array(DUST_MAX * 3), v: new Float32Array(DUST_MAX * 3), life: new Float32Array(DUST_MAX), n: 0 } })
 
   // 인스턴스 만들기 (모델이 오면)
   useEffect(() => {
@@ -334,34 +321,18 @@ export default function Rabbits({
     st.sitter.root.visible = false
     r.add(st.sitter.root)
     play(st.sitter, 'idle', 0)
-    // 절구 + 떡 + 기대 놓은 공이
-    const props = new THREE.Group()
-    const mortar = new THREE.Mesh(res.mortarGeo, res.stone)
-    const rice = new THREE.Mesh(res.riceGeo, res.rice)
-    rice.position.y = 0.36
-    const pestle = new THREE.Mesh(res.pestleGeo, res.wood)
-    pestle.position.set(0.05, 0.3, 0)
-    pestle.rotation.z = -0.42
-    for (const o of [mortar, rice, pestle]) {
-      o.castShadow = o.receiveShadow = true
-      props.add(o)
-    }
-    props.visible = false
-    r.add(props)
-    st.props = props
     return () => {
       st.insts.forEach((it) => {
         it.mixer.stopAllAction()
         r.remove(it.root)
       })
       if (st.sitter) r.remove(st.sitter.root)
-      r.remove(props)
       mats.forEach((m, k) => m !== k && m.dispose())
       fur.mats.forEach((ls) => ls.forEach((m) => m.dispose()))
       st.insts = []
       st.sitter = null
       st.bunnies = []
-      st.mortar = null
+      st.spot = null
     }
   }, [gltf, res])
 
@@ -370,7 +341,7 @@ export default function Rabbits({
     const st = S.current
     const c = center.current
     const p = player.current
-    if (!c?.ready || !p || !st.insts.length || !st.sitter || !st.props) return
+    if (!c?.ready || !p || !st.insts.length || !st.sitter) return
     const ground = (x: number, z: number) => terrain.height(x, z, 0, c.x, c.z)
     const D = st.dust
     const puff = (x: number, y: number, z: number, n: number, strength: number) => {
@@ -383,12 +354,12 @@ export default function Rabbits({
       }
     }
 
-    // 처음: 시선 앞쪽에 절구 토끼와 두 마리, 나머지는 흩어 놓기
-    if (!st.mortar) {
-      // 첫 장면: 바로 앞 4 m에 절구와 토끼 (지구 쪽 하늘 아래)
+    // 처음: 시선 앞쪽에 앉은 토끼와 두 마리, 나머지는 흩어 놓기
+    if (!st.spot) {
+      // 첫 장면: 바로 앞 4 m에 앉은 토끼 (지구 쪽 하늘 아래)
       const a = p.yaw + 0.16
       const mx = p.x + Math.sin(a) * 4.3, mz = p.z - Math.cos(a) * 4.3
-      st.mortar = { x: mx, z: mz, h: p.yaw }
+      st.spot = { x: mx, z: mz, h: p.yaw }
       st.bunnies = Array.from({ length: N_WANDER }, (_, i) => {
         const near = i < 2
         const ang = near ? p.yaw + (i ? -0.5 : -0.3) : rnd(0, Math.PI * 2)
@@ -398,17 +369,13 @@ export default function Rabbits({
       })
     }
 
-    // 절구 곁에 앉은 토끼
-    const M = st.mortar
-    const mg = ground(M.x, M.z)
-    st.props.visible = true
-    st.props.position.set(M.x, mg - 0.03, M.z)
-    st.props.rotation.y = -M.h
-    // 토끼는 절구 오른쪽(처음 시선 기준)에 앉아 절구를 보며 고개를 살짝 이쪽으로 — 얼굴이 보이게
+    // 앞에 앉은 토끼
+    const M = st.spot
+    // 옆모습이 보이게 비스듬히 앉아 고개를 살짝 이쪽으로
     const fx = Math.sin(M.h), fz = -Math.cos(M.h)
     const rx = Math.cos(M.h), rz = Math.sin(M.h)
-    const sx = M.x + rx * 0.74, sz = M.z + rz * 0.74
-    const lx = -rx * 0.8 - fx * 0.6, lz = -rz * 0.8 - fz * 0.6
+    const sx = M.x + rx * 0.3, sz = M.z + rz * 0.3
+    const lx = -rx * 0.5 - fx * 0.9, lz = -rz * 0.5 - fz * 0.9
     const sit = st.sitter
     sit.root.visible = true
     sit.root.position.set(sx, ground(sx, sz), sz)

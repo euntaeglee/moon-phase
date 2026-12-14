@@ -6,6 +6,7 @@
  * - 위치 핀, 달·태양 직하점 마커
  * - 조작: 드래그 회전(관성), 휠/핀치 줌, 클릭 = 위치 선택
  */
+import { PanelViewOffset, panelInset } from '../common/panelInset'
 import { OrbitControls } from '@react-three/drei'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
@@ -130,11 +131,7 @@ function useSky(time: number) {
   const month = Math.floor(time / SIDEREAL_MS)
   const orbit = useMemo(() => moonOrbitEqd(new Date(month * SIDEREAL_MS), 192, 0), [month])
   const spin = -gastRad(new Date(time))
-  // 지구 고정 시점: 실시간이면 실제 자전, 시간을 돌리면 지구는 멈춰 두고(그 순간의 자전각 spin0)
-  // 달·해·궤도를 관성 좌표 그대로 그 지구 위에 놓는다 → 달이 라인을 따라 공전
-  const spin0 = useRef(spin)
-  if (live) spin0.current = spin
-  return { sky, orbit, spin, spin0: spin0.current, live, skyTime: key }
+  return { sky, orbit, spin, live, skyTime: key }
 }
 
 /** 시뮬레이션 시각 → 구름 흐름 시간(일). 부동소수 정밀도를 위해 10년 주기로 접음 */
@@ -279,7 +276,7 @@ const v3e = (v: Vec3) => v3(globeToThree(v))
 const GAL_POLE = v3e(raDecToVec(192.859, 27.128))
 const GAL_CENTER = v3e(raDecToVec(266.405, -28.936))
 
-/** 별·은하수는 관성 좌표(J2000) — 달 궤도와 같은 그룹(rotation-y = spin0)에 넣어 실제 하늘과 같은 자리 */
+/** 별·은하수는 관성 좌표(J2000) — 달 궤도와 같은 그룹(rotation-y = 항성시)에 넣어 실제 하늘과 같은 자리 */
 function SkyField({ reducedMotion }: { reducedMotion?: boolean }) {
   const { gl } = useThree()
   const [geom, setGeom] = useState<THREE.BufferGeometry | null>(null)
@@ -455,6 +452,78 @@ const MOON_TEX_LG = 'assets/moon/lroc-4k.webp'
 const MOON_SLOPE = 'assets/moon/slope-4.webp'
 const SLOPE_K = 1.3285
 /** 달: 실제 지도 + 지형 + 몸체 축(동주기 자전·칭동)대로 돌림 → 공전하는 동안 늘 같은 면이 지구를 봄 */
+/** 둥근 빛 번짐 텍스처 (가운데 1 → 가장자리 0), stops: [반지름 0~1, 밝기] */
+function radialTexture(stops: [number, number][]): THREE.CanvasTexture {
+  const N = 256
+  const c = document.createElement('canvas')
+  c.width = c.height = N
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
+  for (const [r, a] of stops) grad.addColorStop(r, `rgba(255,255,255,${a})`)
+  g.fillStyle = grad
+  g.fillRect(0, 0, N, N)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** 태양 — 카메라에서 늘 같은 거리(하늘 구처럼 시차 없음), 실제 해 방향. 지구에 가리면 깊이로 가려짐 */
+const SUN_D = 52
+const SUN_DISC = 0.008 // 원반 반지름 (방향 단위, ≈0.46° — 실제 해(0.27°)보다 조금 크게, 지구본 연출 배율)
+function Sun({ dir }: { dir: THREE.Vector3 }) {
+  const res = useMemo(() => {
+    const disc = new THREE.SpriteMaterial({
+      map: radialTexture([[0, 1], [0.55, 1], [0.78, 0.8], [0.9, 0.3], [1, 0]]),
+      color: new THREE.Color(TOKENS.sunDisc).multiplyScalar(3),
+      toneMapped: false,
+      depthWrite: false,
+      transparent: true,
+    })
+    const glow = new THREE.SpriteMaterial({
+      map: radialTexture([[0, 1], [0.06, 0.55], [0.16, 0.18], [0.4, 0.04], [1, 0]]),
+      color: new THREE.Color(TOKENS.sunDisc).lerp(new THREE.Color(TOKENS.dusk), 0.2).multiplyScalar(1.4),
+      toneMapped: false,
+      depthWrite: false,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+    })
+    // 아주 넓고 옅은 산란광 — 해 쪽 하늘이 살짝 밝아짐
+    const halo = new THREE.SpriteMaterial({
+      map: radialTexture([[0, 0.5], [0.2, 0.12], [0.5, 0.03], [1, 0]]),
+      color: new THREE.Color(TOKENS.sunDisc).lerp(new THREE.Color(TOKENS.dusk), 0.45).multiplyScalar(0.5),
+      toneMapped: false,
+      depthWrite: false,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+    })
+    return { disc, glow, halo }
+  }, [])
+  useEffect(
+    () => () => {
+      for (const m of [res.disc, res.glow, res.halo]) {
+        m.map?.dispose()
+        m.dispose()
+      }
+    },
+    [res],
+  )
+  const g = useRef<THREE.Group>(null)
+  const n = useMemo(() => new THREE.Vector3(), [])
+  useFrame(({ camera }) => {
+    if (!g.current) return
+    n.copy(dir).normalize().multiplyScalar(SUN_D)
+    g.current.position.copy(camera.position).add(n)
+  })
+  const r = SUN_D * SUN_DISC
+  return (
+    <group ref={g} renderOrder={-1}>
+      <sprite material={res.halo} scale={[r * 70, r * 70, 1]} />
+      <sprite material={res.glow} scale={[r * 16, r * 16, 1]} />
+      <sprite material={res.disc} scale={[r * 2, r * 2, 1]} />
+    </group>
+  )
+}
+
 function Moon({ pos, sun, basis, onClick }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4; onClick?: () => void }) {
   const uniforms = useMemo(
     () => ({
@@ -752,7 +821,7 @@ function PlaceLabels({ els, sizeKey, pin, pinEl, rot = 0 }: { els: RefObject<(HT
       if (vis > 0) {
         const [w, h] = measure(el)
         const r: Rect = p.kind === 'city' ? [x - 4, y - h / 2 - PAD, x + 8 + w + PAD, y + h / 2 + PAD] : [x - w / 2 - PAD, y - h / 2 - PAD, x + w / 2 + PAD, y + h / 2 + PAD]
-        if (r[2] < 0 || r[0] > size.width || r[3] < 0 || r[1] > size.height || taken.some((t) => overlaps(t, r))) vis = 0
+        if (r[2] < 0 || r[0] > size.width - panelInset() || r[3] < 0 || r[1] > size.height || taken.some((t) => overlaps(t, r))) vis = 0
         else taken.push(r)
       }
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
@@ -842,7 +911,7 @@ function CameraRig({ homeId = 0, target: targetLocal, rot = 0, orbitN, reducedMo
   // 높이가 낮은 화면(노트북·가로 태블릿)에선 하단 타임라인·독(≈170px)이 차지하는 몫이 커서 궤도 아래쪽 달 라벨이 겹침 → 그만큼 뒤로
   // (ViewOffset이 중심을 7% 올림: 달 아래 끝 ≈ 0.43H + FIT_K·H/거리 + 라벨 45px ≤ H − 125px)
   const fitDist = FIT_K / Math.max(0.25, 0.57 - 170 / size.height)
-  const startDist = Math.min(MAX_DIST * 0.95, Math.max(CAM_DIST * Math.max(1, 0.9 / (size.width / size.height)), fitDist))
+  const startDist = Math.min(MAX_DIST * 0.95, Math.max(CAM_DIST * Math.max(1, 0.9 / ((size.width - panelInset()) / size.height)), fitDist))
   const anim = useRef<Anim | null>(null)
   const first = useRef(true)
   const diving = useRef(false)
@@ -1232,19 +1301,13 @@ function CameraRig({ homeId = 0, target: targetLocal, rot = 0, orbitN, reducedMo
   )
 }
 
-/** 데스크톱에선 왼쪽 위치 카드에 가리지 않게 지구본을 화면 오른쪽으로 살짝 */
+/** 데스크톱에선 지구본을 보이는 영역(패널 왼쪽) 가운데에서 오른쪽으로 살짝 · 아래 타임라인 몫만큼 위로 */
 function ViewOffset() {
-  const { camera, size } = useThree()
-  useEffect(() => {
-    const cam = camera as THREE.PerspectiveCamera
-    const shift = size.width > 860 ? size.width * 0.07 : 0
-    // 아래 타임라인 몫만큼 위로 — 궤도 고리 아래쪽(달)이 HUD에 가리지 않게
-    const up = size.height * 0.07
-    if (shift || up) cam.setViewOffset(size.width, size.height, -shift, up, size.width, size.height)
-    else cam.clearViewOffset()
-    cam.updateProjectionMatrix()
-  }, [camera, size])
-  return null
+  const { size } = useThree()
+  const P = panelInset()
+  const shift = size.width > 860 ? (size.width - P) * 0.07 : 0
+  // 아래 타임라인 몫만큼 위로 — 궤도 고리 아래쪽(달)이 HUD에 가리지 않게
+  return <PanelViewOffset shift={shift} up={size.height * 0.07} />
 }
 
 function Ready({ onReady }: { onReady?: () => void }) {
@@ -1259,10 +1322,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
 }
 
 function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
-  const { sky, orbit, spin, spin0, skyTime } = useSky(time)
-  // ECEF(지금 자전) → 지구 고정 표시 좌표: Y축으로 (spin0 − spin) 회전
-  const fix = spin0 - spin
-  const fixV = (v: THREE.Vector3) => v.applyAxisAngle(Y_AXIS, fix)
+  const { sky, orbit, spin, skyTime } = useSky(time)
   const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -1285,48 +1345,48 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
   }, [gl])
 
   const k = ORBIT_R / MEAN_MOON_R
-  // 지구는 자전하지 않고 내 위치가 늘 정면 — 해·달·궤도만 관성 좌표(spin0 시점)로 그 둘레를 돈다.
-  // 지구 그룹이 회전하지 않으니 지구 셰이더(지역 법선)에도 화면 좌표 해 방향을 그대로 쓴다
-  // 달·궤도용 해 방향(관성 좌표, 달 위상 조명이 맞게)
-  const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
-  // 지구 표면용 해 방향(그 시각의 실제 지역 낮/밤) — 지구는 멈춰 있고 명암 경계가 하루 한 바퀴 지나감 → 밤이 오면 도시 불빛
-  const sunEarth = useMemo(() => v3(globeToThree(sky.sun)), [sky])
-  const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
+  // 지구는 자전하지 않고 내 위치가 늘 정면 (지구 고정 좌표 ECEF).
+  // 해·달·궤도·별은 모두 같은 지구 고정 좌표 → 하루 한 바퀴 지구 둘레를 돌고, 지구 낮 면과 달의 밝은 면이 늘 같은 해를 향함
+  // (예전엔 달만 재생 시작 순간의 관성 좌표에 멈춰 둬서, 시간을 돌리면 지구와 달의 해 방향이 어긋났음)
+  const sun = useMemo(() => v3(globeToThree(sky.sun)), [sky])
+  const moonPos = useMemo(() => v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k), [sky, k])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   // 궤도면 법선(화면 좌표) — 첫 구도에서 궤도를 충분히 위/아래에서 보게 해 달이 지구 뒤로 숨지 않게
   const orbitN = useMemo(() => {
     const a = orbitPts[0]
     const b = orbitPts[Math.floor(orbitPts.length / 4)]
-    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin0)
-  }, [orbitPts, spin0])
+    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin)
+  }, [orbitPts, spin])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
-  // 직하점도 고정된 지구 위에서 달·해 방향 그대로 (달이 도는 대로 따라감)
-  const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
+  // 직하점: 지구 위에서 달·해 바로 아래
+  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
   const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
   // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
   const moonBasis = useMemo(() => {
     const ax = moonAxesEcef(new Date(skyTime))
-    const f = (v: Vec3) => fixV(v3(globeToThree(v)))
+    const f = (v: Vec3) => v3(globeToThree(v))
     return new THREE.Matrix4().makeBasis(f(ax.X), f(ax.P), f(ax.Y).negate())
-  }, [skyTime, fix])
+  }, [skyTime])
 
   return (
     <>
-      {/* 별·은하수는 달 궤도와 같은 관성 좌표 */}
-      <group rotation-y={spin0}>
+      {/* 별·은하수·궤도는 관성 좌표 → 지구 고정 화면에선 항성시만큼 돌려 놓음 (하루 한 바퀴) */}
+      <group rotation-y={spin}>
         <SkyField reducedMotion={reducedMotion} />
       </group>
       <Meteors reducedMotion={reducedMotion} />
-      {/* 지구(고정): 시간을 돌려도 지구는 멈춰 있고 달만 고리를 따라 공전 */}
+      {/* 태양: 실제 방향, 아주 멀리 (지구에 가리면 가려짐) */}
+      <Sun dir={sun} />
+      {/* 지구(고정): 시간을 돌려도 지구는 멈춰 있고 해·달·별이 그 둘레를 돈다 */}
       <group>
-        <Earth sun={sunEarth} time={time} mask={mask ?? null} maps={maps} onPick={onPick} />
-        <Clouds sun={sunEarth} time={time} maps={maps} />
-        <Atmosphere sun={sunEarth} />
+        <Earth sun={sun} time={time} mask={mask ?? null} maps={maps} onPick={onPick} />
+        <Clouds sun={sun} time={time} maps={maps} />
+        <Atmosphere sun={sun} />
         <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
         <Pin normal={pinN} reducedMotion={reducedMotion} />
       </group>
-      <group rotation-y={spin0}>
+      <group rotation-y={spin}>
         <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
       <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} />

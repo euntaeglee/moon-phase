@@ -6,6 +6,7 @@
  * DESCENT: 상공 → 베지어 곡선 하강 → 눈높이 1.7m, 시선은 아래 → 달(지평선 아래면 월출 방위).
  *      건물이 안쪽부터 솟아오르고, 안개·별·FOV가 함께 바뀐다. 약 3.6초, 스킵 가능.
  */
+import { PanelViewOffset } from '../common/panelInset'
 import { MapControls } from '@react-three/drei'
 import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, SMAA, Vignette } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
@@ -1929,6 +1930,7 @@ export default function MapScene(props: MapSceneProps) {
       gl={{ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: true }}
     >
       {monitor}
+      <PanelViewOffset />
       <World {...props} />
       {/* 블룸(달 헤일로·밝은 별) — 하늘을 올려다볼 때만 (지도에선 비용 아낌) */}
       {(props.mode === 'ground' || props.mode === 'descent') && FX_ON && (

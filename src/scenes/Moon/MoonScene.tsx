@@ -3,6 +3,7 @@
  * 시간은 앱 시각(타임 스크러버)을 따른다 → 재생하면 해가 천천히 움직이고 그림자가 돈다, 지구는 거의 제자리에서 위상만 바뀜.
  * 좌표: x = 동, y = 위, z = 남 (m). 원점 = 착륙 지점.
  */
+import { PanelViewOffset, panelInset } from '../common/panelInset'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -106,6 +107,7 @@ export default function MoonScene(props: Props) {
         gl.setClearColor(TOKENS.ink0, 1)
       }}
     >
+      <PanelViewOffset />
       <World {...props} />
     </Canvas>
   )
@@ -245,7 +247,7 @@ function placeBoulders(mesh: THREE.InstancedMesh, t: Terrain, cx: number, cz: nu
       if (hashI(gx, gz, 1) > 0.08 + 0.5 * cluster ** 3) continue
       const x = (gx + hashI(gx, gz, 2)) * BOULDER_CELL, z = (gz + hashI(gx, gz, 3)) * BOULDER_CELL
       if (Math.hypot(x - cx, z - cz) > BOULDER_R) continue
-      if (Math.hypot(x, z) < 7) continue // 착지 자리·절구 주변은 비움
+      if (Math.hypot(x, z) < 7) continue // 착지 자리·앉은 토끼 주변은 비움
       const size = 0.08 + 1.5 * hashI(gx, gz, 4) ** 4 + 0.12 * hashI(gx, gz, 8)
       const y = t.height(x, z, 0, cx, cz)
       p.set(x - cx, y - size * 0.18, z - cz)
@@ -797,12 +799,15 @@ function World({ siteKey, onInfo, controls, onInteract, earthMarks }: Props) {
       const tg = earthMarks.tag.current
       v3.set(s.earth[0], s.earth[1], s.earth[2]).multiplyScalar(SKY_D).add(cam.position).project(cam)
       const behind = v3.z > 1
-      const on = !behind && Math.abs(v3.x) < 0.92 && Math.abs(v3.y) < 0.88
+      // 데스크톱: 오른쪽 패널 밑은 빼고, 보이는 영역(W0) 기준 좌표로
       const W = gl.domElement.clientWidth, H = gl.domElement.clientHeight
+      const W0 = W - panelInset()
+      const px = (v3.x * 0.5 + 0.5) * W, py = (0.5 - v3.y * 0.5) * H
+      const on = !behind && px > W0 * 0.04 && px < W0 * 0.96 && Math.abs(v3.y) < 0.88
       if (on) {
         const rpx = ((6371 / s.earthKm) / Math.tan((cam.fov * DEG) / 2)) * (H / 2)
         if (tg) {
-          tg.style.transform = `translate3d(${((v3.x * 0.5 + 0.5) * W).toFixed(1)}px, ${((0.5 - v3.y * 0.5) * H + rpx).toFixed(1)}px, 0) translate(-50%, 12px)`
+          tg.style.transform = `translate3d(${px.toFixed(1)}px, ${(py + rpx).toFixed(1)}px, 0) translate(-50%, 12px)`
           tg.style.opacity = '0.85'
         }
         if (b) {
@@ -810,13 +815,15 @@ function World({ siteKey, onInfo, controls, onInteract, earthMarks }: Props) {
           b.style.pointerEvents = 'none'
         }
       } else {
-        const sx = behind ? -v3.x : v3.x, sy = behind ? -v3.y : v3.y
+        // 보이는 영역 가운데 기준 방향 (정규화: 가로 W0/2, 세로 H/2)
+        const nx = (px - W0 / 2) / (W0 / 2), ny = (H / 2 - py) / (H / 2)
+        const sx = behind ? -nx : nx, sy = behind ? -ny : ny
         const a = Math.atan2(sy, sx)
         const c = Math.cos(a), sn = Math.sin(a)
         // 표식(아이콘 56px + 화살표·라벨)이 잘리지 않게 가장자리에서 넉넉히 안쪽
         const k = 1 / Math.max(Math.abs(c) / 0.74, Math.abs(sn) / 0.56)
         if (b) {
-          b.style.transform = `translate3d(${((0.5 + c * k * 0.5) * W).toFixed(1)}px, ${((0.5 - sn * k * 0.5) * H).toFixed(1)}px, 0)`
+          b.style.transform = `translate3d(${((0.5 + c * k * 0.5) * W0).toFixed(1)}px, ${((0.5 - sn * k * 0.5) * H).toFixed(1)}px, 0)`
           b.style.setProperty('--a', `${(-a).toFixed(3)}rad`)
           b.style.opacity = '1'
           b.style.pointerEvents = 'auto'

@@ -6,6 +6,7 @@
  *  - HorizonRing: 지평선 방위 눈금 HUD
  *  - MoonIndicator: 화면 안 마커 / 화면 밖 가장자리 화살표 (PLAN §2.7)
  */
+import { panelInset, topInset } from '../common/panelInset'
 import { useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
@@ -388,7 +389,14 @@ export function MoonIndicator({ target, els, opacityRef, insetRef }: { target: T
     camera.updateMatrixWorld()
     q.copy(camera.quaternion).invert()
     v.copy(target).applyQuaternion(q)
-    const r = screenIndicator([v.x, v.y, v.z], Math.tan((cam.fov / 2) * DEG), cam.aspect, size.width, size.height, insetRef.current ?? { top: 60, right: 60, bottom: 60, left: 60 })
+    // 패널이 겹친 오른쪽은 빼고, 화면 중심 이동(setViewOffset)만큼 좌표를 되돌림
+    const half = panelInset() / 2, top = topInset()
+    const ins = insetRef.current ?? { top: 60, right: 60, bottom: 60, left: 60 }
+    const r = screenIndicator([v.x, v.y, v.z], Math.tan((cam.fov / 2) * DEG), cam.aspect, size.width, size.height, {
+      top: ins.top + top / 2, bottom: ins.bottom + top / 2, left: ins.left + half, right: ins.right + half,
+    })
+    r.x -= half
+    r.y += top / 2
     if (r.onScreen) {
       marker.style.transform = `translate3d(${r.x.toFixed(1)}px, ${r.y.toFixed(1)}px, 0)`
       // 망원으로 달이 커지면 십자·라벨은 비켜 준다

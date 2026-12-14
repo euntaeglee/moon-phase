@@ -243,3 +243,13 @@
 @keyframes sci-slide-next { from { opacity: 0; transform: translateX(36px); } }
 @keyframes sci-slide-prev { from { opacity: 0; transform: translateX(-36px); } }
 @media (prefers-reduced-motion: reduce) { .sci-in-next, .sci-in-prev { animation: none; } }
+
+/* GUI 3차 (2026-12-14): 선 없이 — 검정 딤 시트, 목차는 배경 단차로만 구분 */
+.sci-sheet {
+  border: 0;
+  background:
+    radial-gradient(90% 60% at 80% -10%, color-mix(in srgb, var(--cool) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--ink-0) 90%, transparent);
+}
+.sci-head { border-bottom: 0; }
+.sci-nav { border-right: 0; border-bottom: 0; background: color-mix(in srgb, var(--moon) 3%, transparent); }

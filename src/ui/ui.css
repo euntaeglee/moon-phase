@@ -1264,3 +1264,93 @@ dl { margin: 0; }
   .coach-ring { animation: none; opacity: 0.6; }
   .coach-item > *, .coach-g, .coach-head, .coach-backdrop { transition: none; }
 }
+
+/* ───────── GUI 3차 (2026-12-14) — 선·상자 최소화: 여백·묶음·글자 크기로 위계 ─────────
+   데스크톱: 장면이 화면 전체(상단바·패널 밑까지)를 채우고, 상단바는 떠 있고, 오른쪽 패널은 검정 딤 */
+.topbar { border-bottom: 0; }
+.place { border-left: 0; padding-left: 0; }
+.lang, .sci-open, .icon-btn, .seg, .scrub-btn, .scrub-share { border-color: transparent; background: color-mix(in srgb, var(--moon) 7%, transparent); }
+.sci-open:hover, .scrub-btn:hover, .icon-btn:hover { border-color: transparent; background: color-mix(in srgb, var(--moon) 13%, transparent); }
+.lang { padding: 3px; }
+
+/* 패널: 구분선 없이 큰 묶음 사이 여백으로 */
+.panel { border-left: 0; }
+.panel-head { border-bottom: 0; padding: 22px 28px 0; }
+.panel-body { padding: 0 28px 40px; }
+.sky-now { border-bottom: 0; padding: 18px 0 4px; }
+.sky-now-where { margin-bottom: 18px; }
+.sky-now-answer, .sky-now-answer.is-below { margin-top: 24px; padding: 0; border: 0; border-radius: 0; background: none; }
+.sky-now-answer strong { font-size: 16.5px; line-height: 1.4; letter-spacing: -0.005em; }
+.sky-now-answer small { font-size: 12.5px; }
+.panel-place { border-bottom: 0; padding: 26px 0 4px; }
+.quick { border-bottom: 0; padding: 30px 0 6px; gap: 18px; }
+.quick > div, .quick > div:first-child { border-left: 0; padding-left: 0; }
+.quick .label { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+:lang(ko) .quick .label { font: 500 11.5px/1 var(--font-body); letter-spacing: 0.02em; text-transform: none; }
+.quick .val { font-size: 20px; }
+.panel-more { border-bottom: 0; margin-top: 22px; padding: 0; }
+.panel-more summary { padding: 12px 0; }
+.panel-section h3::after { display: none; }
+.panel-section h3 { justify-content: space-between; }
+.panel-more-body .panel-sub { border-bottom: 0; padding: 20px 0 8px; }
+.triad > div, .triad > div:first-child { border-left: 0; padding-left: 0; }
+.phases { gap: 0; }
+.phases li { border: 0; border-radius: 0; padding: 6px 0; }
+.phases li.is-super { border: 0; box-shadow: none; }
+.phases li.is-super .label, .phases li.is-super .val { color: var(--halo); }
+.panel-section h3 .sci-why, .panel-more-why { border: 0; background: color-mix(in srgb, var(--moon) 7%, transparent); }
+.panel-section h3 .sci-why:hover, .panel-more-why:hover { background: var(--halo-soft); }
+.tag { border: 0; background: color-mix(in srgb, var(--moon) 9%, transparent); padding: 3px 8px; }
+.tag-halo { background: var(--halo-soft); box-shadow: none; }
+.credits-slot { margin-top: 28px; }
+.picker-search input { border: 0; background: color-mix(in srgb, var(--moon) 7%, transparent); }
+.picker-search input:focus { background: color-mix(in srgb, var(--moon) 11%, transparent); }
+.picker-place, .map-card-actions { border: 0; }
+.btn-ghost { border-color: transparent; background: color-mix(in srgb, var(--moon) 8%, transparent); }
+.btn-ghost:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--moon) 14%, transparent); }
+
+/* 화면 위 떠 있는 조작부: 테두리 대신 검정 딤 */
+.stage-nav { border: 0; background: color-mix(in srgb, var(--ink-0) 58%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.stage-nav-btn.is-on { border-color: transparent; box-shadow: none; background: var(--halo-soft); }
+.legend-btn, .legend-list, .ground-back, .fps-unlock { border-color: transparent; background: color-mix(in srgb, var(--ink-0) 55%, transparent); }
+.ground-back:hover { border-color: transparent; background: color-mix(in srgb, var(--ink-0) 70%, transparent); }
+.picker, .map-card, .lunar-card { border: 0; background: color-mix(in srgb, var(--ink-0) 62%, transparent); }
+.map-label-moon span { border-color: transparent; background: color-mix(in srgb, var(--ink-0) 55%, transparent); }
+
+@media (min-width: 861px) {
+  :root { --top-h: 58px; }
+  .topbar { grid-row: 1; z-index: 6; pointer-events: none; }
+  .topbar > * { pointer-events: auto; }
+  /* 상단 스크림 — 낮 하늘 위에서도 제목줄이 읽히게 */
+  .topbar::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 0; height: 120px; z-index: -1; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--ink-0) 70%, transparent), transparent);
+  }
+  /* 장면은 화면 맨 위부터, 캔버스는 패널 밑까지 (화면 중심은 카메라가 패널 왼쪽 영역에 맞춤) */
+  .globe-stage, .map-stage { grid-row: 1 / 4; overflow: visible; }
+  .globe-canvas, .map-canvas, .moon-canvas { width: calc(100% + var(--panel-w)) !important; }
+  .moon-canvas { position: absolute !important; inset: 0 auto 0 0; }
+  /* 위쪽 HUD는 제목줄 아래로 */
+  .globe-hint, .globe-stage .globe-legend, .ground-hint, .ground-controls, .ground-nav, .map-hint, .map-loading, .fps-unlock { margin-top: var(--top-h); }
+  /* 정보 패널: 장면 위 검정 딤 (위에서 아래로 길게) */
+  .panel {
+    grid-row: 1 / 4; padding-top: var(--top-h);
+    background: linear-gradient(to right, color-mix(in srgb, var(--ink-0) 66%, transparent), color-mix(in srgb, var(--ink-0) 84%, transparent) 35%);
+    backdrop-filter: blur(22px) saturate(0.8) brightness(0.85); -webkit-backdrop-filter: blur(22px) saturate(0.8) brightness(0.85);
+  }
+  /* 데스크톱 패널은 접지 않으니 머리 줄 대신 '○○의 하늘'이 첫 라벨 */
+  .panel-head { display: none; }
+  .sky-now { padding-top: 26px; }
+}
+@media (max-width: 860px) {
+  .panel { border-top: 0; background: var(--ink-0); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .sky-now-where { display: none; }
+  .sky-now { padding-top: 10px; }
+  .panel-head { padding: 18px 20px 14px; }
+  .panel-body { padding: 0 20px calc(32px + var(--safe-b)); }
+}
+
+/* 묶음 제목: 작은 대문자 라벨보다 한 단계 위 — 본문 굵기로 */
+.sky-now-where { font: 500 11px/1 var(--font-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--moon-dim); }
+:lang(ko) .sky-now-where { font: 500 12.5px/1.2 var(--font-body); letter-spacing: 0.02em; text-transform: none; }
+.panel-section h3 { font: 600 12.5px/1 var(--font-body); letter-spacing: 0.01em; text-transform: none; color: var(--moon); margin-bottom: 14px; }
