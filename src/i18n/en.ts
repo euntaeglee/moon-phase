@@ -102,6 +102,11 @@ const en: Dict = {
   science: { why: 'Why?', open: 'Moon science' },
   stages: { globe: 'Globe', globeSub: 'From space', map: 'Map', ground: 'Surface', groundSub: 'Where you stand', moon: 'Moon', moonSub: 'From the Moon', nav: 'Where to watch from' },
   globe: {
+    view: 'View from',
+    viewSat: 'Satellite',
+    viewSpace: 'Space',
+    viewSatHint: 'From a satellite parked above you — Earth holds still, Sun, Moon and stars circle once a day',
+    viewSpaceHint: 'Fixed to the stars — Earth spins and the Moon travels along its orbit',
     place: 'Location',
     hint: 'Tap the globe to choose a place',
     controls: 'Drag to rotate · scroll to zoom',

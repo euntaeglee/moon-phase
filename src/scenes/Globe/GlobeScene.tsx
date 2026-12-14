@@ -64,6 +64,8 @@ const C = (hex: string) => new THREE.Color(hex)
 export interface GlobeSceneProps {
   /** 표시 시각 (epoch ms) */
   time: number
+  /** 우주 시점: 별에 고정(관성) — 지구가 자전, 달은 궤도선을 따라. 아니면 내 위치 상공 정지위성 시점(지구 고정) */
+  space?: boolean
   /** 바뀌면 선택한 위치가 보이는 처음 구도로 돌아옴 ('지금' 버튼) */
   homeId?: number
   place: { lat: number; lon: number }
@@ -1323,8 +1325,16 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null
 }
 
-function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
+function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar, space }: GlobeSceneProps) {
   const { sky, orbit, spin, skyTime } = useSky(time)
+  // 화면 좌표 = 자전각 spin0 시점의 지구 고정 좌표.
+  //  위성 시점: spin0 = 지금 자전각 → 화면 = 지구 고정 좌표(ECEF), fix = 0
+  //  우주 시점: spin0 = 우주 시점으로 바꾼 순간의 자전각에 멈춤 → 하늘(해·달·궤도·별)은 멈추고 지구 그룹만 fix만큼 자전
+  const spin0Ref = useRef(spin)
+  if (!space) spin0Ref.current = spin
+  const spin0 = spin0Ref.current
+  const fix = spin0 - spin
+  const fixV = (v: THREE.Vector3) => (fix ? v.applyAxisAngle(Y_AXIS, fix) : v)
   const [mask, setMask] = useState<THREE.Texture | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -1350,16 +1360,20 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
   // 서울(내 위치) 상공 정지위성 시점 = 지구 고정 좌표(ECEF). 지구는 멈춰 있고 내 위치가 정면, 낮/밤 경계가 하루 한 바퀴 지나감.
   // 해·달·궤도선·별은 하루 한 바퀴 지구 둘레를 돎(지상에서 보는 뜨고 짐), 달은 그 궤도선 위에서 한 달에 한 바퀴 공전.
   // 해 방향 하나로 지구·달·태양을 모두 비춤 → 지구 낮 면과 달 밝은 면이 늘 같은 해를 향함
-  const sun = useMemo(() => v3(globeToThree(sky.sun)), [sky])
-  const moonPos = useMemo(() => v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k), [sky, k])
+  // 우주 시점에선 같은 해를 지구 몸체 좌표(sunLocal, 지구 셰이더용)와 화면 좌표(sun, 달·태양용)로
+  const sunLocal = useMemo(() => v3(globeToThree(sky.sun)), [sky])
+  const sun = useMemo(() => fixV(sunLocal.clone()), [sunLocal, fix]) // eslint-disable-line react-hooks/exhaustive-deps
+  const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix]) // eslint-disable-line react-hooks/exhaustive-deps
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   // 궤도면 법선(화면 좌표) — 첫 구도에서 궤도를 충분히 위/아래에서 보게 해 달이 지구 뒤로 숨지 않게
   const orbitN = useMemo(() => {
     const a = orbitPts[0]
     const b = orbitPts[Math.floor(orbitPts.length / 4)]
-    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin)
-  }, [orbitPts, spin])
+    return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin0)
+  }, [orbitPts, spin0])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
+  // 핀의 화면 좌표 (우주 시점에선 지구가 돈 만큼)
+  const pinW = useMemo(() => pinN.clone().applyAxisAngle(Y_AXIS, fix), [pinN, fix])
   // 직하점: 지구 위에서 달·해 바로 아래
   // 직하점: 지구 위에서 해·달 바로 아래
   const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
@@ -1367,40 +1381,40 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
   // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
   const moonBasis = useMemo(() => {
     const ax = moonAxesEcef(new Date(skyTime))
-    const f = (v: Vec3) => v3(globeToThree(v))
+    const f = (v: Vec3) => fixV(v3(globeToThree(v)))
     return new THREE.Matrix4().makeBasis(f(ax.X), f(ax.P), f(ax.Y).negate())
-  }, [skyTime])
+  }, [skyTime, fix]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
-      {/* 별·은하수·궤도선은 관성 좌표 → 지구 고정 화면에선 항성시만큼 돌려 놓음 (하루 한 바퀴) */}
-      <group rotation-y={spin}>
+      {/* 별·은하수·궤도선은 관성 좌표 → 화면 좌표로 spin0만큼 돌려 놓음 (위성 시점이면 하루 한 바퀴) */}
+      <group rotation-y={spin0}>
         <SkyField reducedMotion={reducedMotion} />
       </group>
       <Meteors reducedMotion={reducedMotion} />
       {/* 태양: 실제 방향, 아주 멀리 (지구에 가리면 가려짐) */}
       <Sun dir={sun} />
-      {/* 지구(고정): 내 위치가 늘 정면 — 해·달·별이 그 둘레를 돈다 */}
-      <group>
-        <Earth sun={sun} time={time} mask={mask ?? null} maps={maps} onPick={onPick} />
-        <Clouds sun={sun} time={time} maps={maps} />
-        <Atmosphere sun={sun} />
+      {/* 지구: 위성 시점이면 고정(내 위치 정면, 해·달·별이 둘레를 돎), 우주 시점이면 이 그룹만 자전 (핀·직하점 포함) */}
+      <group rotation-y={fix}>
+        <Earth sun={sunLocal} time={time} mask={mask ?? null} maps={maps} onPick={onPick} rot={fix} />
+        <Clouds sun={sunLocal} time={time} maps={maps} />
+        <Atmosphere sun={sunLocal} />
         <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
         <Pin normal={pinN} reducedMotion={reducedMotion} />
       </group>
-      <group rotation-y={spin}>
+      <group rotation-y={spin0}>
         <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
       <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} />
-      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
+      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinW} pinEl={labels.pin} rot={fix} />}
       <LabelTracker
         items={[
-          { el: labels.pin, pos: pinN, surface: true },
+          { el: labels.pin, pos: pinW, surface: true },
           { el: labels.moon, pos: moonPos, below: MOON_R * 1.05 },
         ]}
       />
-      <CameraRig homeId={homeId} target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig homeId={homeId} target={pinN} rot={fix} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && mapsSettled && <Ready onReady={onReady} />}
     </>

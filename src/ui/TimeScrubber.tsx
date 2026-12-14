@@ -21,6 +21,8 @@ const HOUR = 3
 const SETS = {
   // 지구본 = 서울 상공 정지위성 시점: 해·달·궤도·별이 하루 한 바퀴 지구 둘레를 돎 → 1시간/초(15°/초, 하루 24초)까지만
   globe: [0, 1, 2, HOUR],
+  // 우주 시점: 하늘은 멈추고 지구만 자전 → 달의 공전이 보이게 1일/초까지
+  space: [0, 1, 2, HOUR, 4, 5],
   sky: [0, 1, HOUR, 4, 5],
   fast: [0, 1, HOUR, 4, 5, 6],
 }
@@ -54,14 +56,15 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
   const [playing, setPlaying] = useState(autoplay && !reduced)
   const touched = useRef(false)
   // 태양계: 행성 공전이 보이게 30일/초로 재생, 나오면 1일/초로
-  const set = fast ? SETS.fast : globe ? SETS.globe : SETS.sky
+  const globeView = useApp((s) => s.globeView)
+  const set = fast ? SETS.fast : globe ? (globeView === 'space' ? SETS.space : SETS.globe) : SETS.sky
   useEffect(() => {
     if (fast) {
       setSpeedIdx(SPEEDS.length - 1)
       if (!reduced) setPlaying(true)
     } else setSpeedIdx((i) => (set.includes(i) ? i : HOUR))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fast, globe, reduced])
+  }, [fast, globe, globeView, reduced])
   // 되감는 중에 사라지면(지구본을 떠남) 그 자리에 멈추지 않고 실시간으로
   const rewinding = useRef(false)
   useEffect(() => {

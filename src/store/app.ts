@@ -41,6 +41,9 @@ export interface AppState {
   science: string | null
   /** 사용자가 '이 기기에 위치 기억하기'를 켰는지 */
   remember: boolean
+  /** 지구본 보는 시점 — sat: 내 위치 상공 정지위성(지구 고정, 기본) / space: 별에 고정된 우주(지구 자전, 달이 궤도선을 따라) */
+  globeView: 'sat' | 'space'
+  setGlobeView: (v: 'sat' | 'space') => void
   /** 지구본에서 달로 날아가기 요청 (값이 바뀔 때마다 한 번) */
   moonTrip: number
   /** 지구본에서 지표면으로 내려가기 요청 (값이 바뀔 때마다 한 번) */
@@ -137,6 +140,8 @@ export const useApp = create<AppState>((set, get) => ({
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
   science: null,
   setScience: (science) => set({ science }),
+  globeView: 'sat',
+  setGlobeView: (globeView) => set({ globeView }),
   remember: loadRemembered() !== null,
   setRemember: (remember) => {
     if (remember) saveRemembered(get().place)

@@ -60,6 +60,8 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
+  const globeView = useApp((s) => s.globeView)
+  const setGlobeView = useApp((s) => s.setGlobeView)
   // 숨겨 둔 동안(지표면·달에서 시간을 돌릴 때)엔 10분 단위로만 — 보이지 않는 지구본을 매 프레임 다시 그리지 않게
   const now = useApp((s) => (active ? s.now : Math.floor(s.now / 600_000) * 600_000))
   const [webgl] = useState(hasWebGL)
@@ -230,6 +232,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
               onDive={onDive}
               onNear={onNear}
               places={places}
+              space={globeView === 'space'}
             />
           </Suspense>
         </SceneBoundary>
@@ -274,6 +277,17 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
       )}
       {/* 지구본에서도 시간 이동 — 낮밤 경계·달 직하점이 함께 움직임 */}
       {active && <TimeScrubber className="scrub-globe" autoplay globe />}
+
+      {webgl && (
+        <div className="seg globe-view" role="group" aria-label={t.globe.view}>
+          <button aria-pressed={globeView === 'sat'} title={t.globe.viewSatHint} onClick={() => setGlobeView('sat')}>
+            {t.globe.viewSat}
+          </button>
+          <button aria-pressed={globeView === 'space'} title={t.globe.viewSpaceHint} onClick={() => setGlobeView('space')}>
+            {t.globe.viewSpace}
+          </button>
+        </div>
+      )}
 
       <Legend className="globe-legend">
         <li><i className="lg-pin" />{t.globe.legendPin}</li>

@@ -106,6 +106,11 @@ const ko = {
   science: { why: '왜?', open: '달의 과학' },
   stages: { globe: '지구본', globeSub: '우주에서', map: '지도', ground: '지표면', groundSub: '내 자리에서', moon: '달', moonSub: '달 위에서', nav: '어디서 보는 달' },
   globe: {
+    view: '보는 시점',
+    viewSat: '위성 시점',
+    viewSpace: '우주 시점',
+    viewSatHint: '내 위치 상공에 멈춘 위성에서 — 지구는 그대로, 해·달·별이 하루 한 바퀴',
+    viewSpaceHint: '별에 고정된 우주에서 — 지구가 자전하고 달은 궤도를 따라 공전',
     place: '위치',
     hint: '지구본을 눌러 위치를 고르세요',
     controls: '드래그 회전 · 스크롤 확대',
