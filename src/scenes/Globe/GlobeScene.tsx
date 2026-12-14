@@ -1355,9 +1355,10 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
 
   const k = ORBIT_R / MEAN_MOON_R
   // 지구 몸체 좌표의 해 방향 — 지구·구름·대기 셰이더는 몸체 법선을 씀 (지구 그룹이 fix만큼 회전)
-  const sunLocal = useMemo(() => v3(globeToThree(sky.sun)), [sky])
-  // 화면(관성) 좌표의 해 방향 — 달 조명·태양. 지구에 닿는 해와 같은 해 (sunLocal을 지구 회전만큼 돌린 것)
-  const sun = useMemo(() => fixV(sunLocal.clone()), [sunLocal, fix])
+  // 해 방향 하나로 지구·달·태양을 모두 비춤 (화면 = spin0 시점 관성 좌표).
+  // 지구는 돌리지 않고 내 위치가 늘 정면 → 시간을 돌리는 동안 지구의 낮/밤은 재생 시작 순간 그대로(자전을 뺀 저속 촬영),
+  // 해·달·궤도·별은 그 지구 둘레에 멈춘 하늘 — 달은 궤도선을 따라 공전하고 위상은 해와의 각도대로. 실시간이면 실제와 동일
+  const sun = useMemo(() => fixV(v3(globeToThree(sky.sun))), [sky, fix])
   const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix])
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
   // 궤도면 법선(화면 좌표) — 첫 구도에서 궤도를 충분히 위/아래에서 보게 해 달이 지구 뒤로 숨지 않게
@@ -1367,11 +1368,10 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
     return new THREE.Vector3().crossVectors(a, b).normalize().applyAxisAngle(Y_AXIS, spin0)
   }, [orbitPts, spin0])
   const pinN = useMemo(() => v3(latLonToThree(place.lat, place.lon)), [place.lat, place.lon])
-  // 핀의 화면 좌표 (지구가 돈 만큼)
-  const pinW = useMemo(() => pinN.clone().applyAxisAngle(Y_AXIS, fix), [pinN, fix])
   // 직하점: 지구 위에서 달·해 바로 아래
-  const subLunar = useMemo(() => v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon)), [sky])
-  const subSolar = useMemo(() => v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon)), [sky])
+  // 직하점도 같은 화면 좌표 (고정된 지구 위에서 해·달 바로 아래)
+  const subLunar = useMemo(() => fixV(v3(latLonToThree(sky.sublunar.lat, sky.sublunar.lon))), [sky, fix])
+  const subSolar = useMemo(() => fixV(v3(latLonToThree(sky.subsolar.lat, sky.subsolar.lon))), [sky, fix])
   // 달 몸체 축 → 화면 좌표: 지역(X 앞면, P 북극, −Y) 기저. 구 지오메트리의 경도 0°가 +X, 동경 90°가 −Z
   const moonBasis = useMemo(() => {
     const ax = moonAxesEcef(new Date(skyTime))
@@ -1388,11 +1388,11 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
       <Meteors reducedMotion={reducedMotion} />
       {/* 태양: 실제 방향, 아주 멀리 (지구에 가리면 가려짐) */}
       <Sun dir={sun} />
-      {/* 지구(자전): 지구에 붙은 것은 모두 이 그룹 안 — 실시간이면 회전 0(내 위치 정면), 시간을 돌리면 지구만 돈다 */}
-      <group rotation-y={fix}>
-        <Earth sun={sunLocal} time={time} mask={mask ?? null} maps={maps} onPick={onPick} rot={fix} />
-        <Clouds sun={sunLocal} time={time} maps={maps} />
-        <Atmosphere sun={sunLocal} />
+      {/* 지구(고정): 내 위치가 늘 정면 — 시간을 돌려도 지구는 멈춰 있고 달이 궤도선을 따라 돈다 */}
+      <group>
+        <Earth sun={sun} time={time} mask={mask ?? null} maps={maps} onPick={onPick} />
+        <Clouds sun={sun} time={time} maps={maps} />
+        <Atmosphere sun={sun} />
         <SubpointMarker normal={subLunar} color={TOKENS.halo} dashed />
         <SubpointMarker normal={subSolar} color={TOKENS.dusk} />
         <Pin normal={pinN} reducedMotion={reducedMotion} />
@@ -1401,14 +1401,14 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
         <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
       <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} />
-      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinW} pinEl={labels.pin} rot={fix} />}
+      {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinN} pinEl={labels.pin} />}
       <LabelTracker
         items={[
-          { el: labels.pin, pos: pinW, surface: true },
+          { el: labels.pin, pos: pinN, surface: true },
           { el: labels.moon, pos: moonPos, below: MOON_R * 1.05 },
         ]}
       />
-      <CameraRig homeId={homeId} target={pinN} rot={fix} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig homeId={homeId} target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && mapsSettled && <Ready onReady={onReady} />}
     </>
