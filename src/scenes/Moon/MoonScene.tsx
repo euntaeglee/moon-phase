@@ -32,7 +32,8 @@ const FOV_MIN = 4
 const SKY_D = 14000
 /** 해 그림자: 시선 앞쪽 ±SHADOW_R m, 4096² → 약 2.7 cm 텍셀 */
 const SHADOW_R = 55
-const SHADOW_MAP = 4096
+/** 그림자 맵 해상도 — 휴대폰은 GPU 메모리 때문에 절반 */
+const SHADOW_MAP = typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 600 ? 2048 : 4096
 const SUN_DIAM = 0.533 * DEG
 
 /* ── 지형 메시 ── */
@@ -79,17 +80,27 @@ interface Props {
   onInfo: (i: MoonInfo) => void
   controls: RefObject<MoonControls | null>
   onInteract: () => void
+  /** WebGL 컨텍스트를 잃음 (모바일 GPU 메모리 부족 등) — 부모가 장면을 다시 띄움 */
+  onLost?: () => void
 }
+
+/** 휴대폰: 해상도 배율을 낮춰 GPU 메모리 여유 (지구본·지표면 캔버스도 함께 떠 있음) */
+const MOBILE = typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 600
 
 export default function MoonScene(props: Props) {
   return (
     <Canvas
       className="moon-canvas"
       gl={{ antialias: true, powerPreference: 'high-performance' }}
-      dpr={[1, 2]}
+      dpr={MOBILE ? [1, 1.5] : [1, 2]}
       shadows={{ type: THREE.PCFShadowMap }}
       camera={{ fov: FOV, near: 0.05, far: 40000, position: [0, EYE, 0] }}
       onCreated={({ gl }) => {
+        // 컨텍스트를 잃으면 검은 화면으로 멈추지 않게 부모에게 알려 다시 띄움
+        gl.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault()
+          props.onLost?.()
+        })
         gl.toneMapping = THREE.ACESFilmicToneMapping
         gl.toneMappingExposure = 1.05
         gl.setClearColor(TOKENS.ink0, 1)
@@ -299,6 +310,7 @@ function Earth({ skyRef, timeRef }: { skyRef: RefObject<MoonSky | null>; timeRef
         u.uHasClouds.value = m.clouds ? 1 : 0
       },
       () => {},
+      { lite: true },
     )
   }, [gl, mat])
   const halo = useMemo(

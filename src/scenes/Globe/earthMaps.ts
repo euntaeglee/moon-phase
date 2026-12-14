@@ -40,7 +40,13 @@ function load(url: string, color: boolean, aniso: number): Promise<THREE.Texture
  * 지도 셋을 불러와 갱신될 때마다 onChange. 첫 단계(낮 2K·밤·구름)가 끝나면(성공이든 실패든) onSettled.
  * 반환값: 정리 함수(받은 텍스처 해제).
  */
-export function loadEarthMaps(aniso: number, onChange: (m: EarthMaps) => void, onSettled: () => void): () => void {
+export function loadEarthMaps(
+  aniso: number,
+  onChange: (m: EarthMaps) => void,
+  onSettled: () => void,
+  /** lite: 작게 보이는 곳(달 하늘의 지구)용 — 2K 낮·구름만, 밤 지도·4K 없음 (모바일 GPU 메모리) */
+  opts: { lite?: boolean } = {},
+): () => void {
   let live = true
   const owned: THREE.Texture[] = []
   const maps: EarthMaps = { day: null, night: null, clouds: null }
@@ -51,12 +57,13 @@ export function loadEarthMaps(aniso: number, onChange: (m: EarthMaps) => void, o
   const emit = () => live && onChange({ ...maps })
   const first = Promise.all([
     load(EARTH_MAP_URLS.daySm, true, aniso).then((t) => (maps.day = take(t) ?? maps.day)),
-    load(EARTH_MAP_URLS.night, false, aniso).then((t) => (maps.night = take(t))),
+    opts.lite ? Promise.resolve(null) : load(EARTH_MAP_URLS.night, false, aniso).then((t) => (maps.night = take(t))),
     load(EARTH_MAP_URLS.clouds, false, aniso).then((t) => (maps.clouds = take(t))),
   ])
   first.then(() => {
     emit()
     if (live) onSettled()
+    if (opts.lite) return
     load(EARTH_MAP_URLS.dayLg, true, aniso).then((t) => {
       const big = take(t)
       if (!big) return

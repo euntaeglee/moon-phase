@@ -44,6 +44,11 @@ export default function MoonStage() {
   const dir = (az: number) => t.compass[compassIndex(az)]
   const walked = info ? (info.walked < 1000 ? `${fmtInt(info.walked, lang)} m` : `${(info.walked / 1000).toFixed(2)} km`) : ''
   const earthUp = s ? s.earthAlt > -0.5 : false
+  // WebGL 컨텍스트를 잃으면 잠시 뒤 장면을 새로 띄움 (최대 3번)
+  const [gen, setGen] = useState(0)
+  const onLost = useCallback(() => {
+    window.setTimeout(() => setGen((g) => (g < 3 ? g + 1 : g)), 400)
+  }, [])
   const earthTag = useRef<HTMLDivElement>(null)
   const earthBeacon = useRef<HTMLButtonElement>(null)
   const earthMarks = useMemo(() => ({ beacon: earthBeacon, tag: earthTag }), [])
@@ -56,7 +61,7 @@ export default function MoonStage() {
       {webgl ? (
         <Boundary fallback={<div className="map-fallback">{t.moonwalk.title}</div>}>
           <Suspense fallback={<div className="lunar-loading" aria-hidden />}>
-            <MoonScene key={site} siteKey={site} onInfo={setInfo} controls={controls} onInteract={onInteract} earthMarks={earthMarks} />
+            <MoonScene key={`${site}-${gen}`} siteKey={site} onInfo={setInfo} controls={controls} onInteract={onInteract} earthMarks={earthMarks} onLost={onLost} />
           </Suspense>
         </Boundary>
       ) : (
