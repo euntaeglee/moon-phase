@@ -1018,7 +1018,7 @@ dl { margin: 0; }
   display: grid; justify-items: center; gap: 6px; color: var(--moon); font: 500 11px/1 var(--font-body);
   text-shadow: 0 1px 6px var(--ink-0); transition: opacity 0.3s var(--ease);
 }
-.lunar-earth.is-on { pointer-events: none; transform: translate(-50%, 12px); opacity: 0.85; }
+.lunar-earth.is-on { pointer-events: none; top: 0; left: 0; will-change: transform, opacity; }
 /* 지구 표식은 푸른 대기빛 (달 표식은 호박빛) */
 .lunar-earth-arrow { color: var(--cool); }
 .lunar-earth-arrow .moon-arrow-moon { background: radial-gradient(circle, color-mix(in srgb, var(--cool) 26%, transparent) 0 34%, transparent 70%); filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cool) 40%, transparent)); }
@@ -1193,3 +1193,5 @@ dl { margin: 0; }
   .app { position: fixed; inset: 0; height: auto; }
   .topbar { background: var(--ink-0); padding-top: 10px; }
 }
+
+.lunar-earth-arrow { will-change: transform, opacity; }

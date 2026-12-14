@@ -65,7 +65,16 @@ export interface MoonControls {
   lookAtEarth: () => void
 }
 
+/** 지구 표식 DOM — 매 프레임 직접 옮김 (React 상태 4 Hz로 옮기면 끊겨 보임) */
+export interface EarthMarkEls {
+  /** 화면 밖일 때: 가장자리 표식 (CSS --a로 화살표 방향) */
+  beacon: RefObject<HTMLElement | null>
+  /** 화면 안일 때: 지구 아래 이름·위상 */
+  tag: RefObject<HTMLElement | null>
+}
+
 interface Props {
+  earthMarks?: EarthMarkEls
   siteKey: string
   onInfo: (i: MoonInfo) => void
   controls: RefObject<MoonControls | null>
@@ -373,7 +382,7 @@ function Sun({ skyRef }: { skyRef: RefObject<MoonSky | null> }) {
 }
 
 /* ───────── 세계 ───────── */
-function World({ siteKey, onInfo, controls, onInteract }: Props) {
+function World({ siteKey, onInfo, controls, onInteract, earthMarks }: Props) {
   const site = LUNAR_SITES.find((s) => s.key === siteKey) ?? LUNAR_SITES[0]
   const { camera, gl, scene } = useThree()
   const cam = camera as THREE.PerspectiveCamera
@@ -769,6 +778,40 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
     starU.uLimit.value = 6.4 - 1.6 * sunUp
     starU.uZoom.value = FOV / cam.fov
     starU.uTime.value = st.clock.elapsedTime
+
+    /* 지구 표식 — 매 프레임 (부드럽게) */
+    if (earthMarks) {
+      const b = earthMarks.beacon.current
+      const tg = earthMarks.tag.current
+      v3.set(s.earth[0], s.earth[1], s.earth[2]).multiplyScalar(SKY_D).add(cam.position).project(cam)
+      const behind = v3.z > 1
+      const on = !behind && Math.abs(v3.x) < 0.92 && Math.abs(v3.y) < 0.88
+      const W = gl.domElement.clientWidth, H = gl.domElement.clientHeight
+      if (on) {
+        const rpx = ((6371 / s.earthKm) / Math.tan((cam.fov * DEG) / 2)) * (H / 2)
+        if (tg) {
+          tg.style.transform = `translate3d(${((v3.x * 0.5 + 0.5) * W).toFixed(1)}px, ${((0.5 - v3.y * 0.5) * H + rpx).toFixed(1)}px, 0) translate(-50%, 12px)`
+          tg.style.opacity = '0.85'
+        }
+        if (b) {
+          b.style.opacity = '0'
+          b.style.pointerEvents = 'none'
+        }
+      } else {
+        const sx = behind ? -v3.x : v3.x, sy = behind ? -v3.y : v3.y
+        const a = Math.atan2(sy, sx)
+        const c = Math.cos(a), sn = Math.sin(a)
+        // 표식(아이콘 56px + 화살표·라벨)이 잘리지 않게 가장자리에서 넉넉히 안쪽
+        const k = 1 / Math.max(Math.abs(c) / 0.74, Math.abs(sn) / 0.56)
+        if (b) {
+          b.style.transform = `translate3d(${((0.5 + c * k * 0.5) * W).toFixed(1)}px, ${((0.5 - sn * k * 0.5) * H).toFixed(1)}px, 0)`
+          b.style.setProperty('--a', `${(-a).toFixed(3)}rad`)
+          b.style.opacity = '1'
+          b.style.pointerEvents = 'auto'
+        }
+        if (tg) tg.style.opacity = '0'
+      }
+    }
 
     /* HUD 정보 (4Hz) */
     const now = performance.now()

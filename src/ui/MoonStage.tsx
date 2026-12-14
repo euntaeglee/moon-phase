@@ -2,7 +2,7 @@
  * LUNAR 단계 — 달 표면 걷기 (지연 로드). 지형·하늘은 MoonScene, 여기선 HUD:
  * 돌아가기 · 착륙 지점 · 해/지구 고도와 지구 위상 · 화면 밖 지구 방향 표시 · 시간 이동.
  */
-import { type CSSProperties, Component, type ReactNode, Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
+import { Component, type ReactNode, Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { LUNAR_SITES } from '../astro/onMoon'
 import { compassIndex } from '../astro/events'
 import { useT } from '../i18n'
@@ -44,46 +44,52 @@ export default function MoonStage() {
   const dir = (az: number) => t.compass[compassIndex(az)]
   const walked = info ? (info.walked < 1000 ? `${fmtInt(info.walked, lang)} m` : `${(info.walked / 1000).toFixed(2)} km`) : ''
   const earthUp = s ? s.earthAlt > -0.5 : false
-  const es = info?.earthScreen
+  const earthTag = useRef<HTMLDivElement>(null)
+  const earthBeacon = useRef<HTMLButtonElement>(null)
+  const earthMarks = useMemo(() => ({ beacon: earthBeacon, tag: earthTag }), [])
+  // 지구 구슬은 위상이 1% 바뀔 때만 다시 그림 (CPU 렌더)
+  const earthPct = s ? Math.round(s.earthIllum * 100) : 0
+  const earthIcon = useMemo(() => <TexEarth size={40} sun={phaseSun((Math.acos(1 - 2 * (earthPct / 100)) * 180) / Math.PI)} />, [earthPct])
 
   return (
     <section className="map-stage lunar-stage" aria-label={t.moonwalk.title} data-active>
       {webgl ? (
         <Boundary fallback={<div className="map-fallback">{t.moonwalk.title}</div>}>
           <Suspense fallback={<div className="lunar-loading" aria-hidden />}>
-            <MoonScene key={site} siteKey={site} onInfo={setInfo} controls={controls} onInteract={onInteract} />
+            <MoonScene key={site} siteKey={site} onInfo={setInfo} controls={controls} onInteract={onInteract} earthMarks={earthMarks} />
           </Suspense>
         </Boundary>
       ) : (
         <div className="map-fallback">{t.moonwalk.title}</div>
       )}
 
-      {/* 지구 표식: 화면 안이면 아래에 이름·위상, 밖이면 달 방향 표시와 같은 빛나는 표식(실사 지구 + 고리 + 빛줄기 화살표) */}
-      {es && earthUp && es.on && (
-        <div className="lunar-earth is-on" style={{ left: `${(es.x * 0.5 + 0.5) * 100}%`, top: `calc(${(0.5 - es.y * 0.5) * 100}% + ${Math.round(es.rpx)}px)` }}>
-          <span>
-            {t.moonwalk.earth} · {t.moonwalk.earthPhase(Math.round(s!.earthIllum * 100))}
-          </span>
-        </div>
-      )}
-      {es && earthUp && !es.on && (
-        <button
-          className="moon-arrow lunar-earth-arrow"
-          style={{ ...edgePos(es.angle), ['--a' as string]: `${(-es.angle).toFixed(3)}rad` }}
-          onClick={() => controls.current?.lookAtEarth()}
-          aria-label={t.moonwalk.lookEarth}
-          title={t.moonwalk.lookEarth}
-        >
-          <BeaconInner
-            icon={<TexEarth size={40} sun={phaseSun((Math.acos(1 - 2 * s!.earthIllum) * 180) / Math.PI)} />}
-            label={
-              <>
-                <b>{t.moonwalk.earth}</b>
-                <span className="moon-arrow-deg">{t.moonwalk.earthPhase(Math.round(s!.earthIllum * 100))}</span>
-              </>
-            }
-          />
-        </button>
+      {/* 지구 표식: 화면 안이면 아래에 이름·위상, 밖이면 달 방향 표시와 같은 빛나는 표식. 위치는 씬이 매 프레임 직접 옮김 */}
+      {s && earthUp && (
+        <>
+          <div ref={earthTag} className="lunar-earth is-on" style={{ opacity: 0 }}>
+            <span>
+              {t.moonwalk.earth} · {t.moonwalk.earthPhase(earthPct)}
+            </span>
+          </div>
+          <button
+            ref={earthBeacon}
+            className="moon-arrow lunar-earth-arrow"
+            style={{ opacity: 0, pointerEvents: 'none' }}
+            onClick={() => controls.current?.lookAtEarth()}
+            aria-label={t.moonwalk.lookEarth}
+            title={t.moonwalk.lookEarth}
+          >
+            <BeaconInner
+              icon={earthIcon}
+              label={
+                <>
+                  <b>{t.moonwalk.earth}</b>
+                  <span className="moon-arrow-deg">{t.moonwalk.earthPhase(earthPct)}</span>
+                </>
+              }
+            />
+          </button>
+        </>
       )}
 
       <div className="ground-hud lunar-hud">
@@ -140,12 +146,4 @@ export default function MoonStage() {
       </div>
     </section>
   )
-}
-
-/** 화면 가장자리 위치 (각도: 화면 오른쪽 = 0, 위 = +) */
-function edgePos(a: number): CSSProperties {
-  const c = Math.cos(a), s = Math.sin(a)
-  // 표식(아이콘 56px + 화살표·라벨)이 잘리지 않게 가장자리에서 넉넉히 안쪽
-  const k = 1 / Math.max(Math.abs(c) / 0.74, Math.abs(s) / 0.56)
-  return { left: `${(0.5 + c * k * 0.5) * 100}%`, top: `${(0.5 - s * k * 0.5) * 100}%` }
 }
