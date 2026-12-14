@@ -45,6 +45,12 @@ export interface AppState {
   moonTrip: number
   /** 지구본에서 지표면으로 내려가기 요청 (값이 바뀔 때마다 한 번) */
   groundTrip: number
+  /** '지금' 버튼 — 지구본이 선택한 위치의 처음 구도로 돌아옴 (값이 바뀔 때마다 한 번) */
+  homeId: number
+  goHome: () => void
+  /** 지도·지표면 씬이 미리 다 준비된 위치 (지구본이 내려가기 전 기다림) */
+  mapReadyAt: { lat: number; lon: number } | null
+  setMapReady: (at: { lat: number; lon: number }) => void
   /** 여러 단계를 이어 날아가는 중의 목적지 (예: 지표면 → 상승 → 지구본 → 달). 도착하면 null */
   dest: Spot | null
 
@@ -96,6 +102,10 @@ export const useApp = create<AppState>((set, get) => ({
   moonTrip: 0,
   groundTrip: 0,
   dest: null,
+  homeId: 0,
+  goHome: () => set({ homeId: get().homeId + 1 }),
+  mapReadyAt: null,
+  setMapReady: (at) => set({ mapReadyAt: at }),
   goMoon: () => get().go('moon'),
   go: (to) => {
     const { stage, dest } = get()

@@ -123,7 +123,11 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     setPlaying(false)
     cancelAnimationFrame(nowAnim.current)
     const from = useApp.getState().fixedTime
-    if (from === null || reduced) return setFixedTime(null)
+    const goHome = useApp.getState().goHome
+    if (from === null || reduced) {
+      setFixedTime(null)
+      return goHome()
+    }
     const gapH = Math.abs(Date.now() - from) / 3600e3
     const dur = Math.min(1600, 600 + Math.log10(gapH + 1) * 450)
     const t0 = performance.now()
@@ -131,7 +135,11 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
       const k = Math.min(1, (ts - t0) / dur)
       const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2
       // 진행 중에도 '지금'은 계속 흐르므로 매 프레임 현재 시각을 목표로
-      if (k >= 1) return setFixedTime(null)
+      // 시간이 다 감기면 지구본도 내 자리 구도로 (지구 자전이 멈춘 뒤라 목표가 흔들리지 않음)
+      if (k >= 1) {
+        setFixedTime(null)
+        return goHome()
+      }
       setFixedTime(from + (Date.now() - from) * e)
       nowAnim.current = requestAnimationFrame(step)
     }
@@ -230,7 +238,7 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
       </div>
 
       {/* 지금: 실시간이면 '살아 있는' 표시, 시간을 옮겼으면 눈에 띄는 돌아오기 버튼 */}
-      <button className={`scrub-now${live ? ' is-live' : ''}`} onClick={toNow} disabled={live} title={live ? t.time.live : undefined}>
+      <button className={`scrub-now${live ? ' is-live' : ''}`} onClick={toNow} title={live ? t.time.live : undefined}>
         {live ? (
           <i className="scrub-now-dot" aria-hidden />
         ) : (

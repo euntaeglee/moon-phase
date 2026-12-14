@@ -9,6 +9,7 @@ import * as THREE from 'three'
 import { type LunarSky, LUNAR_SITES, lunarSky, viewSun } from '../../astro/onMoon'
 import type { Vec3 } from '../../astro/moon'
 import { earthFrag, earthHaloFrag, earthVert, sunFrag, sunVert } from '../../shaders/moonwalk'
+import { loadEarthMaps } from '../Globe/earthMaps'
 import { TOKENS } from '../../styles/tokens'
 import { useApp } from '../../store/app'
 import { loadLandMask } from '../Globe/landMask'
@@ -262,11 +263,35 @@ function Earth({ skyRef, timeRef }: { skyRef: RefObject<MoonSky | null>; timeRef
           uLand: { value: C(TOKENS.earthLand) },
           uCloud: { value: C(TOKENS.earthCloud) },
           uCool: { value: C(TOKENS.cool) },
+          uCity: { value: C(TOKENS.cityLight) },
           uTime: { value: 0 },
+          uDay: { value: null },
+          uNight: { value: null },
+          uClouds: { value: null },
+          uHasDay: { value: 0 },
+          uHasNight: { value: 0 },
+          uHasClouds: { value: 0 },
         },
       }),
     [],
   )
+  // 지구본과 같은 실사 지도 (Blue Marble 낮·Black Marble 밤·구름) — 못 받으면 절차적
+  const { gl } = useThree()
+  useEffect(() => {
+    const u = mat.uniforms
+    return loadEarthMaps(
+      gl.capabilities.getMaxAnisotropy(),
+      (m) => {
+        u.uDay.value = m.day
+        u.uNight.value = m.night
+        u.uClouds.value = m.clouds
+        u.uHasDay.value = m.day ? 1 : 0
+        u.uHasNight.value = m.night ? 1 : 0
+        u.uHasClouds.value = m.clouds ? 1 : 0
+      },
+      () => {},
+    )
+  }, [gl, mat])
   const halo = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -307,7 +332,7 @@ function Earth({ skyRef, timeRef }: { skyRef: RefObject<MoonSky | null>; timeRef
   return (
     <group ref={g}>
       <mesh material={mat} renderOrder={-5}>
-        <sphereGeometry args={[1, 96, 64]} />
+        <sphereGeometry args={[1, 128, 96]} />
       </mesh>
       <mesh material={halo} scale={1.06} renderOrder={-4}>
         <sphereGeometry args={[1, 48, 32]} />
@@ -414,6 +439,8 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
   const bounce = useRef<THREE.HemisphereLight>(null)
 
   /* 플레이어 */
+  /** 시선 관성 (드래그 속도) */
+  const lookV = useRef({ vy: 0, vp: 0, t: 0, drag: false })
   const P = useRef({ x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, yaw: 0, pitch: 0.12, ground: true, fov: FOV, walked: 0, bob: 0, anim: null as null | { yaw: number; pitch: number; fov: number } })
   const center = useRef({ x: 0, z: 0, ready: false, active: 0, job: null as Generator<boolean, boolean> | null, jx: 0, jz: 0 })
 
@@ -471,6 +498,7 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
   useEffect(() => {
     const el = gl.domElement
     const p = P.current
+    const look = lookV.current
     const locked = () => document.pointerLockElement === el
     const unlock = () => {
       if (locked()) document.exitPointerLock()
@@ -493,6 +521,8 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
       onInteract()
       // 포인터 잠금 없이 드래그로만 둘러보기
       unlock()
+      look.vy = look.vp = 0 // 잡으면 관성 멈춤
+      look.t = performance.now()
       try {
         el.setPointerCapture(e.pointerId)
       } catch {
@@ -519,8 +549,18 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
       p.anim = null
       p.yaw -= dx * k
       p.pitch = THREE.MathUtils.clamp(p.pitch + dy * k, -1.45, 1.52)
+      // 관성: 끄는 속도를 기억했다가 놓으면 조금 더 흘러가게 (지표면과 같은 느낌)
+      const now = performance.now()
+      const dts = Math.max((now - look.t) / 1000, 1 / 120)
+      look.t = now
+      look.vy = THREE.MathUtils.lerp(look.vy, (-dx * k) / dts, 0.5)
+      look.vp = THREE.MathUtils.lerp(look.vp, (dy * k) / dts, 0.5)
+      look.drag = true
     }
     const up = (e: PointerEvent) => {
+      look.drag = false
+      // 잠깐 멈췄다 놓으면 관성 없음
+      if (performance.now() - look.t > 90) look.vy = look.vp = 0
       pts.delete(e.pointerId)
       if (!pts.size) keys.current.delete('touchwalk')
     }
@@ -674,7 +714,16 @@ function World({ siteKey, onInfo, controls, onInteract }: Props) {
       cam.position.set(p.x, p.y + EYE + bob, p.z)
     }
 
-    /* 시선 */
+    /* 시선 — 드래그를 놓은 뒤 관성 (점점 느려짐) */
+    const lk = lookV.current
+    if (p.anim) lk.vy = lk.vp = 0
+    if (!lk.drag && (Math.abs(lk.vy) > 1e-4 || Math.abs(lk.vp) > 1e-4)) {
+      p.yaw += lk.vy * dt
+      p.pitch = THREE.MathUtils.clamp(p.pitch + lk.vp * dt, -1.45, 1.52)
+      const f = Math.exp(-dt * 4.5)
+      lk.vy *= f
+      lk.vp *= f
+    }
     if (p.anim) {
       const a = 1 - Math.exp(-dt * 3)
       p.yaw += (p.anim.yaw - p.yaw) * a

@@ -24,6 +24,16 @@ export default function Science() {
   const now = useMemo(() => new Date(minute * 60000), [minute])
   const sci = SCI[lang]
   const key: Key = (CHAPTERS as string[]).includes(open ?? '') ? (open as Key) : 'phases'
+  // 선택된 챕터 탭을 탭 줄 가운데로 (모바일 가로 탭) — 챕터가 바뀔 때만
+  const navRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const nav = navRef.current
+    const btn = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!nav || !btn) return
+    if (nav.scrollWidth <= nav.clientWidth) return
+    const off = btn.getBoundingClientRect().left - nav.getBoundingClientRect().left
+    nav.scrollTo({ left: nav.scrollLeft + off - (nav.clientWidth - btn.offsetWidth) / 2, behavior: 'smooth' })
+  }, [key])
   const idx = CHAPTERS.indexOf(key)
   const c = sci.chapters[key]
   const Diagram = DIAGRAMS[key]
@@ -76,11 +86,14 @@ export default function Science() {
           </div>
         </header>
 
-        <nav className="sci-nav" aria-label={sci.title}>
+        <nav ref={navRef} className="sci-nav" aria-label={sci.title}>
           <ol>
             {CHAPTERS.map((k, i) => (
               <li key={k}>
-                <button aria-current={k === key ? 'page' : undefined} onClick={() => setScience(k)}>
+                <button
+                  aria-current={k === key ? 'page' : undefined}
+                  onClick={() => setScience(k)}
+                >
                   <span className="sci-num">{num(i)}</span>
                   <span className="sci-nav-title">{sci.chapters[k].title}</span>
                 </button>

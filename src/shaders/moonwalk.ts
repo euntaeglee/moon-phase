@@ -28,46 +28,84 @@ const NOISE = /* glsl */ `
 export const earthFrag = /* glsl */ `
   uniform sampler2D uMask;
   uniform float uHasMask;
+  uniform sampler2D uDay;     // NASA Blue Marble (12월)
+  uniform sampler2D uNight;   // Black Marble 도시 불빛
+  uniform sampler2D uClouds;  // Blue Marble Clouds
+  uniform float uHasDay;
+  uniform float uHasNight;
+  uniform float uHasClouds;
   uniform mat3 uBody;     // 지구 몸체(ECEF) → 로컬
   uniform vec3 uSun;      // 로컬 해 방향
   uniform vec3 uOcean;
   uniform vec3 uLand;
   uniform vec3 uCloud;
   uniform vec3 uCool;
+  uniform vec3 uCity;
   uniform float uTime;
   varying vec3 vN;
   varying vec3 vWorld;
   const float DEG = 0.017453292519943295;
   ${NOISE}
+  // 등장방형 지도 샘플 — 날짜변경선(u 0↔1)에서 밉맵이 튀지 않게, 두 좌표계 중 미분이 작은 쪽의 기울기로
+  vec4 eqr(sampler2D t, vec2 uv) {
+    vec2 uv2 = vec2(fract(uv.x + 0.5) - 0.5, uv.y);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec2 dx2 = dFdx(uv2), dy2 = dFdy(uv2);
+    if (abs(dx2.x) + abs(dy2.x) < abs(dx.x) + abs(dy.x)) { dx = dx2; dy = dy2; }
+    return textureGrad(t, uv, dx, dy);
+  }
   void main() {
     vec3 n = normalize(vN);
     vec3 e = transpose(uBody) * n;   // 몸체 좌표 (z = 북극)
     float lat = asin(clamp(e.z, -1.0, 1.0)) / DEG;
     float lon = atan(e.y, e.x) / DEG;
-    float land = 0.0;
-    if (uHasMask > 0.5) {
-      vec2 m = texture2D(uMask, vec2(fract((lon + 180.0) / 360.0), (90.0 - lat) / 180.0)).rg;
-      land = smoothstep(0.42, 0.58, m.r);
-    }
-    float ice = smoothstep(64.0, 72.0, abs(lat));
-    vec3 ground = mix(uOcean, uLand * (0.85 + 0.3 * fbm(e * 9.0)), land);
-    ground = mix(ground, uCloud * 0.92, ice);
-    // 구름: 몸체 좌표에 붙어 천천히 흐름 — 위도대(무역풍·편서풍) 띠 느낌
-    vec3 q = e * 3.2 + vec3(uTime * 0.004, 0.0, 0.0);
-    float c = fbm(q + fbm(q * 1.7) * 0.9);
-    float band = 0.75 + 0.25 * cos(lat * DEG * 6.0);
-    float cloud = smoothstep(0.5, 0.78, c * band);
-    vec3 alb = mix(ground, uCloud, cloud * 0.9);
-    // 조명 — 우주에서 본 지구: 낮 면은 밝고, 경계는 부드럽게, 밤 면은 거의 검정
-    float sd = dot(n, uSun);
-    float day = smoothstep(-0.06, 0.25, sd);
+    vec2 uv = vec2(fract((lon + 180.0) / 360.0), (lat + 90.0) / 180.0);
     vec3 v = normalize(cameraPosition - vWorld);
-    vec3 hv = normalize(uSun + v);
-    float glint = pow(max(dot(n, hv), 0.0), 220.0) * (1.0 - land) * (1.0 - cloud) * day;
-    vec3 col = alb * (0.06 + 1.7 * pow(max(sd, 0.0), 0.8)) * day + glint * 0.35;
-    // 대기 테: 가장자리에서 푸르게
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 2.4);
-    col += uCool * rim * smoothstep(-0.25, 0.4, sd) * 0.9;
+    float sd = dot(n, uSun);
+    float mu = max(dot(n, v), 0.0);
+
+    // ── 지표 알베도
+    vec3 alb;
+    float land;
+    if (uHasDay > 0.5) {
+      alb = eqr(uDay, uv).rgb;
+      // 바다 = 파랗고 어두운 곳 → 반사·도시광 가림에 씀
+      land = smoothstep(0.06, 0.16, max(alb.r, alb.g) - alb.b * 0.55);
+    } else {
+      land = 0.0;
+      if (uHasMask > 0.5) land = smoothstep(0.42, 0.58, texture2D(uMask, vec2(uv.x, 1.0 - uv.y)).r);
+      alb = mix(uOcean, uLand * (0.85 + 0.3 * fbm(e * 9.0)), land);
+      alb = mix(alb, uCloud * 0.92, smoothstep(64.0, 72.0, abs(lat)));
+    }
+    // ── 구름 (실제 구름 지도, 없으면 절차적)
+    float cloud;
+    if (uHasClouds > 0.5) cloud = smoothstep(0.08, 0.75, eqr(uClouds, uv).r);
+    else {
+      vec3 q = e * 3.2 + vec3(uTime * 0.004, 0.0, 0.0);
+      cloud = smoothstep(0.5, 0.78, fbm(q + fbm(q * 1.7) * 0.9) * (0.75 + 0.25 * cos(lat * DEG * 6.0)));
+    }
+
+    // ── 낮: 부드러운 램버트 + 약한 한계 감광, 명암 경계는 여명색으로 물듦
+    float day = smoothstep(-0.08, 0.22, sd);
+    float lam = pow(max(sd, 0.0), 0.75);
+    vec3 surf = mix(alb, uCloud, cloud * 0.92);
+    vec3 col = surf * (0.04 + 1.55 * lam) * day * (0.82 + 0.18 * mu);
+
+    // ── 밤: 도시 불빛 (구름이 가리면 흐려짐) — 달에서 보면 지구의 어두운 쪽에 실제로 보임
+    float night = 1.0 - smoothstep(-0.18, 0.02, sd);
+    if (uHasNight > 0.5) {
+      // 밤 지도의 옅은 지형·바다 바탕은 빼고 실제 불빛만 (안 빼면 경계에 갈색 띠)
+      float lights = smoothstep(0.22, 0.85, eqr(uNight, uv).r);
+      lights = lights * lights * 1.3;
+      col += uCity * lights * night * (1.0 - 0.75 * cloud);
+    }
+    // 밤 면의 아주 옅은 달빛 반사 (원반 실루엣이 남게)
+    col += uCool * 0.012 * night;
+
+    // ── 대기: 가장자리의 얇은 푸른 테 (낮 쪽에만 — 안쪽·밤 쪽으로 번지지 않게)
+    float rim = pow(1.0 - mu, 5.0);
+    col += uCool * rim * smoothstep(-0.05, 0.3, sd) * 1.2;
+    col = min(max(col, vec3(0.0)), vec3(4.0));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }

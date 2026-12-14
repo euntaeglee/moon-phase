@@ -127,6 +127,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
     },
     [onDescend],
   )
+  const onReady = useCallback(() => useApp.getState().setMapReady(origin), [origin])
   const pushRef = useRef<HTMLDivElement>(null)
   const onPush = useCallback((near: boolean, v: number) => {
     const el = pushRef.current
@@ -215,6 +216,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               onAscend={onDescend}
               weather={weather}
               journey={journey}
+              onReady={onReady}
             />
           </Suspense>
         </SceneBoundary>

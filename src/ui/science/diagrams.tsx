@@ -329,8 +329,9 @@ const CITIES = [
 export function HemispheresDiagram({ now, sci, resetId }: DiagramProps) {
   const c = sci.chapters.hemispheres
   // 삭 무렵엔 셋 다 보이지 않으니, 날짜를 넘겨 볼 수 있게 (0 = 지금)
-  const dayF = useLoop(0, 0, 29.5, 12, resetId)
-  const days = Math.floor(dayF * 4) / 4 // 6시간 단위로 (매 프레임 계산 줄이기)
+  // 하루씩 또박또박 (하루 ≈ 1.6 s) — 세 도시의 달이 같은 날 어떻게 다른지 읽을 시간
+  const dayF = useLoop(0, 0, 29.5, 48, resetId)
+  const days = Math.floor(dayF)
   const items = useMemo(
     () =>
       CITIES.map((city) => {

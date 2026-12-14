@@ -19,7 +19,8 @@ import { Hero, HorizonStrip, StageNav, TopBar } from './ui/Stage'
 import './ui/ui.css'
 
 const MapStage = lazy(() => import('./ui/MapStage'))
-const Science = lazy(() => import('./ui/science/Science'))
+const loadScience = () => import('./ui/science/Science')
+const Science = lazy(loadScience)
 const MoonStage = lazy(() => import('./ui/MoonStage'))
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
 const LANDED_HOLD_MS = 150
@@ -68,6 +69,13 @@ export default function App() {
     )
   }, [])
 
+  // '달의 과학'은 누른 뒤 받으면 한참 반응이 없음 → 인트로가 끝나고 한가할 때 미리 받아 둠
+  useEffect(() => {
+    if (stage === 'intro') return
+    const id = window.setTimeout(() => loadScience().catch(() => {}), 2500)
+    return () => window.clearTimeout(id)
+  }, [stage === 'intro']) // eslint-disable-line react-hooks/exhaustive-deps
+
   const showGlobe = stage === 'globe' || (stage === 'intro' && after === 'globe' && sceneLoaded)
   // 한 번 띄운 지구본은 숨겨 두고 유지 (카메라 상태 보존, 3D 라벨 언마운트 오류 방지). 숨김 중엔 렌더 정지
   const [globeMounted, setGlobeMounted] = useState(false)
@@ -95,6 +103,12 @@ export default function App() {
   const [mapMounted, setMapMounted] = useState(false)
   // 공유 URL로 바로 하늘에 오면 인트로 동안 지도·하늘 코드와 타일을 미리 받는다
   if ((mapActive || (stage === 'intro' && after === 'ground' && webgl)) && !mapMounted) setMapMounted(true)
+  // 지구본에 머무는 동안에도 잠시 뒤 지도·지표면 씬을 숨긴 채 띄워 타일·점 구름·셰이더를 미리 준비 → 내려갈 때 끊김 없음
+  useEffect(() => {
+    if (mapMounted || !webgl || stage !== 'globe') return
+    const id = window.setTimeout(() => setMapMounted(true), 1800)
+    return () => window.clearTimeout(id)
+  }, [mapMounted, webgl, stage])
   const mapMode: MapMode = stage === 'map' ? 'map' : stage === 'descent' ? 'descent' : stage === 'ground' && webgl ? 'ground' : 'hidden'
 
   const landTimer = useRef(0)

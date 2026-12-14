@@ -61,6 +61,8 @@ const C = (hex: string) => new THREE.Color(hex)
 export interface GlobeSceneProps {
   /** 표시 시각 (epoch ms) */
   time: number
+  /** 바뀌면 선택한 위치가 보이는 처음 구도로 돌아옴 ('지금' 버튼) */
+  homeId?: number
   place: { lat: number; lon: number }
   /** 캔버스 밖 DOM 라벨 — 씬이 매 프레임 화면 위치만 갱신 (drei Html 대신: React 19에서 라벨 루트가 비는 문제) */
   labels: { pin: RefObject<HTMLElement | null>; moon: RefObject<HTMLElement | null> }
@@ -777,6 +779,7 @@ function SubpointMarker({ normal, color, dashed }: { normal: THREE.Vector3; colo
 
 /* ───────── 카메라: 위치가 바뀌면 그 위로 부드럽게 이동 · 지도 진입/복귀 비행 ───────── */
 interface RigProps {
+  homeId?: number
   target: THREE.Vector3
   /** 지구 자전 표시각 (지역 → 화면 좌표) */
   rot?: number
@@ -822,7 +825,7 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) *
 const easeInQuart = (t: number) => t * t * (0.35 + 0.65 * t * t)
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 
-function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight, onFlightDone, moonPos, onDive, onNear, onOut, onFar }: RigProps) {
+function CameraRig({ homeId = 0, target: targetLocal, rot = 0, orbitN, reducedMotion, flight, onFlightDone, moonPos, onDive, onNear, onOut, onFar }: RigProps) {
   const moonRef = useRef(moonPos)
   moonRef.current = moonPos
   const controls = useRef<OrbitControlsImpl>(null)
@@ -870,6 +873,19 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
     }
     anim.current = { from: camera.position.clone(), to, t: 0, dur: 1.6, ease: easeInOutCubic }
   }, [targetLocal, camera, reducedMotion]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // '지금': 내 자리 처음 구도로 부드럽게 (날아가는 중이면 무시)
+  useEffect(() => {
+    if (!homeId || diving.current || (anim.current && anim.current.lookTo)) return
+    const to = tiltedDir(target).multiplyScalar(startDist)
+    if (reducedMotion) {
+      camera.position.copy(to)
+      controls.current?.update()
+      return
+    }
+    zoomGoal.current = null
+    anim.current = { from: camera.position.clone(), to, t: 0, dur: 1.5, ease: easeInOutCubic }
+  }, [homeId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 위치 변경 효과 다음에 선언 → 같은 커밋이면 비행이 이긴다
   useEffect(() => {
@@ -1177,7 +1193,7 @@ function CameraRig({ target: targetLocal, rot = 0, orbitN, reducedMotion, flight
       if (a.t >= 1) {
         anim.current = null
         // 지구로 돌아왔으면 원래 제한 복구
-        if (a.lookTo.lengthSq() < 1e-9) c.minDistance = MIN_DIST
+        if (a.lookTo.lengthSq() < 1e-9 || a.land) c.minDistance = MIN_DIST
         a.done?.()
       }
       return
@@ -1237,7 +1253,7 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null
 }
 
-function World({ time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
+function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, flight, onFlightDone, onMoon, onDive, onNear, places, onOut, onFar }: GlobeSceneProps) {
   const { sky, orbit, spin, spin0, skyTime } = useSky(time)
   // ECEF(지금 자전) → 지구 고정 표시 좌표: Y축으로 (spin0 − spin) 회전
   const fix = spin0 - spin
@@ -1316,7 +1332,7 @@ function World({ time, place, labels, onPick, onReady, reducedMotion, flight, on
           { el: labels.moon, pos: moonPos, below: MOON_R * 1.05 },
         ]}
       />
-      <CameraRig target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
+      <CameraRig homeId={homeId} target={pinN} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
       {mask !== undefined && mapsSettled && <Ready onReady={onReady} />}
     </>

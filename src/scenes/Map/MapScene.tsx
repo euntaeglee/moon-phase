@@ -120,6 +120,8 @@ export interface MapSceneProps {
   weather?: Weather | null
   /** 상단 전환으로 날아가는 중: up = 지구본 쪽으로 상승·축소, down = 지표면으로 하강 */
   journey?: 'up' | 'down' | null
+  /** 타일·눈 위치·지형·점 구름·셰이더가 모두 준비되면 (원점별로 한 번) — 지구본이 이걸 기다렸다 내려옴 */
+  onReady?: () => void
 }
 
 const C = (hex: string) => new THREE.Color(hex)
@@ -1013,6 +1015,13 @@ function Rig(props: RigProps) {
   useEffect(() => {
     const from = prevMode.current
     prevMode.current = mode
+    // 지도를 떠나면 지도용 상태를 비움 — 여러 번 오가도 '이미 빠져나감'·줌 목표가 남아 걸리지 않게
+    if (mode !== 'map') {
+      exited.current = false
+      zoomGoal.current = null
+      push.current.v = 0
+    }
+    if (mode === 'hidden') descent.current = null
     if (mode !== 'descent') return
     landed.current = false
     enter.current = null
@@ -1655,17 +1664,54 @@ function World(props: MapSceneProps) {
     setEye((p) => (p && p[0] === q(x) && p[1] === q(z) ? p : [q(x), q(z)]))
   }, [])
   const [profile, setProfile] = useState<HorizonProfile | null>(null)
+  const [terrainDone, setTerrainDone] = useState(false)
   const [sampler, setSampler] = useState<HeightSampler | null>(null)
   useEffect(() => {
     if (!eye) return
     const ac = new AbortController()
+    setTerrainDone(false)
     loadTerrain(origin, eye[0], eye[1], ac.signal).then((t) => {
+      setTerrainDone(true)
       if (ac.signal.aborted) return
       setProfile(t?.profile ?? null)
       setSampler(() => t?.sample ?? null)
     })
     return () => ac.abort()
   }, [eye, origin])
+
+  // 숨김·지도 상태에서 타일이 다 오면 눈 위치를 미리 정함 → 지형·점 구름을 하강 전에 만들어 둠
+  useEffect(() => {
+    if (!allLoaded || (mode !== 'hidden' && mode !== 'map')) return
+    const e = eyeFor()
+    onEye(e.x, e.z)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allLoaded, pin])
+
+  // 점 구름 입력: 타일은 12장 단위로만 다시 만들고(다 오면 한 번 더), 하강 중엔 얼림 — 무거운 재계산이 비행 중에 끼지 않게
+  const cloudIn = useRef<{ key: string; eye: [number, number]; profile: HorizonProfile | null } | null>(null)
+  const wantKey = allLoaded ? `all|${tiles.length}` : `p|${Math.floor(tiles.length / 12)}`
+  const wantEye = eye ?? pinXZ
+  if (!cloudIn.current || mode !== 'descent') cloudIn.current = { key: wantKey, eye: wantEye, profile }
+  const cloud = cloudIn.current
+
+  // 준비 완료 알림 + 셰이더 미리 컴파일 (첫 프레임 끊김 방지)
+  const { gl, scene, camera } = useThree()
+  const readyFor = useRef('')
+  const readyKey = `${origin.lat},${origin.lon}`
+  useEffect(() => {
+    if (!allLoaded || !eye || !terrainDone || readyFor.current === readyKey) return
+    const id = window.setTimeout(() => {
+      try {
+        gl.compile(scene, camera)
+      } catch {
+        /* 무시 */
+      }
+      readyFor.current = readyKey
+      props.onReady?.()
+    }, 50)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allLoaded, eye, terrainDone, readyKey])
   // 지평선 이름표: 타일의 봉우리·가까운 명소 + 멀리 보이는 이름난 구조물 → 지금 자리에서 실제로 보이는 것만
   const lang = useApp((st) => st.lang)
   const hzLabels = useMemo<HorizonLabel[]>(() => {
@@ -1822,7 +1868,7 @@ function World(props: MapSceneProps) {
         }}
       />
       <TileLayers tiles={tiles} shared={shared} rects={rects} hidden={POINTS && (mode === 'ground' || mode === 'descent')} hideSolid={POINTS} />
-      {POINTS && <PointCloud tiles={tiles} tilesKey={`${tiles.length}|${allLoaded}`} eye={eye ?? pinXZ} exactRef={exactEye} profile={profile} shared={shared} show={mode !== 'hidden'} />}
+      {POINTS && <PointCloud tiles={tiles} tilesKey={cloud.key} eye={cloud.eye} exactRef={exactEye} profile={cloud.profile} shared={shared} show={mode !== 'hidden'} />}
       <ShadowPass shared={shared} />
       <AoPass shared={shared} />
       <Beam az={sunAz} color={TOKENS.dusk} opacity={sky.sunAlt > 0 ? 0.45 : 0.22} dashed={sky.sunAlt <= 0} pin={pin} scaleRef={scaleRef} hidden={mode === 'ground'} />

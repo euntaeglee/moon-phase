@@ -105,7 +105,7 @@
 .sd { display: grid; gap: 14px; }
 .sd-two { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 12px 24px; }
 .sd-two > .sd-slider, .sd-two > .sd-legend { grid-column: 1 / -1; }
-.sd-svg { width: 100%; height: auto; display: block; overflow: visible; touch-action: none; user-select: none; }
+.sd-svg { width: 100%; height: auto; display: block; overflow: visible; user-select: none; } /* 자동 재생 — 터치 스크롤을 막지 않음 */
 .sd-grab { cursor: grab; }
 .sd-grab:active { cursor: grabbing; }
 .sd-side { display: grid; justify-items: center; gap: 14px; }
@@ -217,7 +217,7 @@
   .sci-figure { padding: 12px 12px 16px; margin-left: -6px; margin-right: -6px; }
   .sd-two { grid-template-columns: minmax(0, 1fr); }
   .sd-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .sd-row svg { width: 84px; height: 84px; }
+  .sd-row .tex-sphere { width: min(26vw, 96px) !important; height: min(26vw, 96px) !important; }
   .sd-pager span { font-size: 13px; }
 }
 .sd-num { fill: var(--halo); font: 600 10px var(--font-mono); }

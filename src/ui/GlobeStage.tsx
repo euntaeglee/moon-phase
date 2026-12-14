@@ -98,6 +98,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
     setDiving(true)
     setFlight({ kind: 'moon', id: ++flightId.current })
   }, [webgl])
+  const homeId = useApp((s) => s.homeId)
   const moonTrip = useApp((s) => s.moonTrip)
   useEffect(() => {
     if (moonTrip && active) toMoon()
@@ -119,8 +120,24 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   }, [webgl, onEnter])
   // 지표면으로 (상단 전환) — 핀으로 날아 내려감
   const groundTrip = useApp((s) => s.groundTrip)
+  // 지표면 씬이 아직 준비 중이면 바로 다이브하지 않고, 지구본이 내 자리 쪽으로 천천히 돌아가며 준비를 기다림 (최대 5 s)
   useEffect(() => {
-    if (groundTrip && active) enter()
+    if (!groundTrip || !active) return
+    const isReady = () => {
+      const r = useApp.getState().mapReadyAt
+      const p = useApp.getState().place
+      return !!r && angularDistance(r, p) < 0.04
+    }
+    if (isReady() || !webgl) return enter()
+    useApp.getState().goHome()
+    const t0 = performance.now()
+    let id = 0
+    const check = () => {
+      if (isReady() || performance.now() - t0 > 5000) enter()
+      else id = window.setTimeout(check, 120)
+    }
+    id = window.setTimeout(check, 400)
+    return () => window.clearTimeout(id)
   }, [groundTrip]) // eslint-disable-line react-hooks/exhaustive-deps
   const onFlightDone = useCallback(
     (kind: GlobeFlight['kind']) => {
@@ -185,6 +202,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
         <SceneBoundary fallback={fallback}>
           <Suspense fallback={null}>
             <GlobeScene
+              homeId={homeId}
               time={now}
               place={place}
               labels={labels}

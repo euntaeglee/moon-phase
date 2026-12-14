@@ -1,13 +1,13 @@
 /**
  * 인트로 — 뒤에 이미 떠 있는 지구본 메인 화면 위에 옅은 막을 덮고, 질문 한 줄이 떠오른다
  * ('한 달의 반은 밤하늘에 달이 보이지 않는다' — 저녁 같은 시각 기준 1년 중 약 50%의 밤, 서울 계산).
- * 읽을 시간(최소 2.6 s)이 지나고 다음 단계가 준비되면 막이 걷히며 그대로 메인 화면 (건너뛰기 버튼 없음).
+ * 읽을 시간(최소 3.4 s, 빛나며 떠올라 은은하게 스러짐)이 지나고 다음 단계가 준비되면 막이 걷히며 그대로 메인 화면 (건너뛰기 버튼 없음).
  */
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { useApp } from '../store/app'
 
-const DURATION = 2600
+const DURATION = 3400
 
 export default function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const t = useT()
@@ -51,7 +51,7 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
 
   useEffect(() => {
     if (!leaving) return
-    const id = window.setTimeout(onDone, reduced ? 0 : 700)
+    const id = window.setTimeout(onDone, reduced ? 0 : 1400)
     return () => window.clearTimeout(id)
   }, [leaving, onDone, reduced])
 
