@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import * as THREE from 'three'
 import type { TileLabel, TileMesh } from '../../data/tileBuild'
 import { type Origin, type TileId, tileFracToLonLat, tilesAround, toLocal } from '../../data/tileMath'
-import { loadTile } from '../../data/tiles'
+import { holdTileOrigin, loadTile } from '../../data/tiles'
 
 export const NEAR_Z = 14
 export const MID_Z = 13
@@ -206,6 +206,7 @@ export function useTiles(origin: Origin | null): { tiles: TileGeoms[]; loaded: n
   useEffect(() => {
     if (!origin) return
     let live = true
+    const release = holdTileOrigin(origin)
     setTiles([])
     setLoaded(0)
     // 가까운 상세부터 (겹치는 아래 층 타일도 포함 — 크로스페이드 띠·모서리 틈)
@@ -225,6 +226,7 @@ export function useTiles(origin: Origin | null): { tiles: TileGeoms[]; loaded: n
     }
     return () => {
       live = false
+      release()
       for (const g of made) for (const k of ['water', 'green', 'roads', 'buildings', 'trees'] as const) g[k]?.dispose()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

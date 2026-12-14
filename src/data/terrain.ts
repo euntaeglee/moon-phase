@@ -59,9 +59,9 @@ interface HeightTile {
   h: Float32Array
 }
 
-async function fetchHeights(t: TileId, signal?: AbortSignal): Promise<HeightTile | null> {
+async function fetchHeights(t: TileId): Promise<HeightTile | null> {
   try {
-    const res = await fetch(TERRAIN_URL(t), { signal })
+    const res = await fetch(TERRAIN_URL(t))
     if (!res.ok) return null
     const bmp = await createImageBitmap(await res.blob())
     const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 })
@@ -75,6 +75,24 @@ async function fetchHeights(t: TileId, signal?: AbortSignal): Promise<HeightTile
   } catch {
     return null
   }
+}
+
+/** 받은 고도 타일 — 눈 위치가 조금 바뀔 때(하강 전 미리 계산 → 착지) 같은 타일을 다시 받아 디코드하지 않게 */
+const heightCache = new Map<string, Promise<HeightTile | null>>()
+const HEIGHT_CACHE_MAX = 64
+function cachedHeights(t: TileId): Promise<HeightTile | null> {
+  const key = tileKey(t)
+  let p = heightCache.get(key)
+  if (!p) {
+    // 공유하는 요청이라 개별 abort 신호는 걸지 않음 (취소된 쪽은 결과만 버림)
+    p = fetchHeights(t).then((h) => {
+      if (!h) heightCache.delete(key)
+      return h
+    })
+    heightCache.set(key, p)
+    if (heightCache.size > HEIGHT_CACHE_MAX) heightCache.delete(heightCache.keys().next().value!)
+  }
+  return p
 }
 
 /** 여러 줌 레벨 타일로 샘플러 — 가까운 곳은 상세(z 높은) 타일을 먼저 */
@@ -111,7 +129,7 @@ export function makeSampler(origin: Origin, tiles: HeightTile[]): HeightSampler 
 export async function loadTerrain(origin: Origin, eyeX: number, eyeZ: number, signal?: AbortSignal): Promise<{ profile: HorizonProfile; sample: HeightSampler } | null> {
   const eye = fromLocal(eyeX, eyeZ, origin)
   const ids = [...tilesAround(eye, 12, 6500), ...tilesAround(eye, 10, BANDS[BANDS.length - 1])]
-  const tiles = (await Promise.all(ids.map((t) => fetchHeights(t, signal)))).filter((t): t is HeightTile => t !== null)
+  const tiles = (await Promise.all(ids.map((t) => cachedHeights(t)))).filter((t): t is HeightTile => t !== null)
   if (!tiles.length || signal?.aborted) return null
   const sample = makeSampler(origin, tiles)
   const profile = horizonProfile(sample, eyeX, eyeZ)

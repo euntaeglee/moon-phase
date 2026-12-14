@@ -76,7 +76,12 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
       const next = cur + dt * 1000 * SPEEDS[speedIdx]
       // 창 끝에 닿으면 창을 옮겨 계속 재생
       if (next >= end) setBase(Math.floor(next / 3600e3) * 3600e3)
-      setFixedTime(next)
+      // 3D 씬이 무거울 때 React가 중첩 갱신 한도로 한 번 튕겨낼 수 있음(간헐) — 그 한 프레임만 건너뛰고 재생은 계속
+      try {
+        setFixedTime(next)
+      } catch {
+        /* 다음 프레임에 다시 */
+      }
       raf.current = requestAnimationFrame(step)
     }
     raf.current = requestAnimationFrame(step)

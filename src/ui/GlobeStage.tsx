@@ -13,6 +13,7 @@ import LocationPicker, { choosePlace } from './LocationPicker'
 import { InPanel, usePanelSlot } from './panelSlot'
 import Legend from './Legend'
 import { PLACES, type PlaceLabel } from '../data/places'
+import { lowData } from '../data/net'
 
 export const loadGlobeScene = () => import('../scenes/Globe/GlobeScene')
 const GlobeScene = lazy(loadGlobeScene)
@@ -59,7 +60,8 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
   const t = useT()
   const lang = useApp((s) => s.lang)
   const place = useApp((s) => s.place)
-  const now = useApp((s) => s.now)
+  // 숨겨 둔 동안(지표면·달에서 시간을 돌릴 때)엔 10분 단위로만 — 보이지 않는 지구본을 매 프레임 다시 그리지 않게
+  const now = useApp((s) => (active ? s.now : Math.floor(s.now / 600_000) * 600_000))
   const [webgl] = useState(hasWebGL)
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
   const minute = Math.floor(now / 60000)
@@ -108,7 +110,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
 
   // 위치가 정해지면 지도 타일을 미리 받아 둔다 (잠깐 머문 위치만)
   useEffect(() => {
-    if (!webgl || !active) return
+    if (!webgl || !active || lowData()) return
     const id = window.setTimeout(() => {
       loadMapStage().then((m) => m.prefetchMap({ lat: place.lat, lon: place.lon }), () => {})
     }, 700)

@@ -7,6 +7,7 @@ import { type ComponentType, Suspense, lazy, useCallback, useEffect, useRef, use
 import type { Stage } from './store/app'
 import { useT } from './i18n'
 import { useApp } from './store/app'
+import { lowData } from './data/net'
 import { loadRemembered } from './store/remember'
 import { parseUrlState } from './store/url'
 import { useClock } from './ui/hooks'
@@ -110,11 +111,14 @@ export default function App() {
   // 공유 URL로 바로 하늘에 오면 인트로 동안 지도·하늘 코드와 타일을 미리 받는다
   if ((mapActive || (stage === 'intro' && after === 'ground' && webgl)) && !mapMounted) setMapMounted(true)
   // 지구본에 머무는 동안에도 잠시 뒤 지도·지표면 씬을 숨긴 채 띄워 타일·점 구름·셰이더를 미리 준비 → 내려갈 때 끊김 없음
+  // (데이터 절약 모드면 미리 받지 않고, 내려가기를 누른 순간부터 준비)
+  const wantGround = useApp((s) => s.dest === 'ground')
   useEffect(() => {
     if (mapMounted || !webgl || stage !== 'globe') return
-    const id = window.setTimeout(() => setMapMounted(true), 1800)
+    if (lowData() && !wantGround) return
+    const id = window.setTimeout(() => setMapMounted(true), wantGround ? 0 : 1800)
     return () => window.clearTimeout(id)
-  }, [mapMounted, webgl, stage])
+  }, [mapMounted, webgl, stage, wantGround])
   const mapMode: MapMode = stage === 'map' ? 'map' : stage === 'descent' ? 'descent' : stage === 'ground' && webgl ? 'ground' : 'hidden'
 
   const landTimer = useRef(0)
