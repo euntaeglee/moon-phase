@@ -3,7 +3,7 @@
  * 위치는 store(메모리)에만 둔다. 외부로 나가는 건 검색어/역지오코딩 요청뿐.
  */
 import { useEffect, useId, useRef, useState } from 'react'
-import { type GeoResult, reverseGeocode, searchPlaces } from '../data/geocode'
+import { type GeoResult, localPlaces, reverseGeocode, searchPlaces } from '../data/geocode'
 import { useT } from '../i18n'
 import { fmtLatLon, placeDisplayName, useApp } from '../store/app'
 
@@ -34,10 +34,15 @@ export default function LocationPicker({ onEnter, compact = false }: { onEnter: 
 
   // 검색 (디바운스 + 이전 요청 취소)
   useEffect(() => {
-    if (q.trim().length < 2) {
+    if (!q.trim()) {
       setResults(null)
       return
     }
+    // 내장 주요 도시는 바로 보여 주고, 네트워크 결과가 오면 합친다
+    const local = localPlaces(q, lang)
+    setResults(local.length ? local : null)
+    setActive(0)
+    if (q.trim().length < 2) return
     const ac = new AbortController()
     setBusy(true)
     const id = window.setTimeout(() => {

@@ -179,7 +179,7 @@ export default function GlobeStage({ active = true, returnId = 0, returnFrom, on
       {webgl && (
         <div className="globe-labels" aria-hidden>
           {PLACES.map((p, i) => (
-            <div key={i} ref={(el) => void (placeEls.current[i] = el)} className={`globe-place globe-place-${p.kind}`} style={{ opacity: 0 }}>
+            <div key={i} ref={(el) => void (placeEls.current[i] = el)} className={`globe-place globe-place-${p.kind} globe-place-t${p.tier}`} style={{ opacity: 0 }}>
               <span>{lang === 'ko' ? p.ko : p.en}</span>
             </div>
           ))}
