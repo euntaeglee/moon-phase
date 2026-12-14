@@ -272,11 +272,26 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
           aria-label={look.below ? t.ground.toRise : t.ground.toMoon}
           title={look.below ? t.ground.toRise : t.ground.toMoon}
         >
-          <svg className="moon-arrow-chevron" viewBox="0 0 24 24" aria-hidden>
-            <path d="M9 5l7 7-7 7" />
-          </svg>
-          <span className="moon-arrow-body">
-            <MoonGlyph size={16} illumination={moon.illumination} limbAngle={moon.limbAngle} earthshine={0.1} />
+          {/* 상자 없이: 빛나는 실제 위상 달 + 퍼지는 고리 + 달 쪽으로 뻗는 빛줄기 화살표 + 반대편 라벨 */}
+          <span className="moon-arrow-ring" aria-hidden />
+          <span className="moon-arrow-pointer" aria-hidden>
+            <svg viewBox="0 0 60 24">
+              <defs>
+                {/* 수평선은 경계 상자 높이가 0 → 좌표 기준 그라디언트여야 그려짐 */}
+                <linearGradient id="ma-beam" gradientUnits="userSpaceOnUse" x1="2" x2="50" y1="12" y2="12">
+                  <stop offset="0" stopColor="currentColor" stopOpacity="0" />
+                  <stop offset="1" stopColor="currentColor" stopOpacity="0.9" />
+                </linearGradient>
+              </defs>
+              <path d="M2 12 H50" stroke="url(#ma-beam)" strokeWidth="3" strokeLinecap="round" />
+              <path d="M41 3 L55 12 L41 21" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="moon-arrow-moon">
+            <MoonGlyph size={40} illumination={moon.illumination} limbAngle={moon.limbAngle} earthshine={0.14} />
+          </span>
+          <span className="moon-arrow-label">
+            <b>{t.map.moonTag}</b>
             <span ref={arrowDegRef} className="moon-arrow-deg" />
           </span>
         </button>

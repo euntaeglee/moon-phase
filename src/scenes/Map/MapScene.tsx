@@ -1785,7 +1785,8 @@ function World(props: MapSceneProps) {
   }, [sky.below, sky.lookDir, moonDir])
   const insetRef = useRef<Inset>({ top: 64, right: 56, bottom: 120, left: 56 })
   // 모바일은 위쪽 HUD가 두 줄(이동 버튼 · 달 크기/날씨)이라 표식을 그 아래로
-  insetRef.current = size.width < 700 ? { top: 116, right: 30, bottom: 190, left: 30 } : { top: 76, right: 60, bottom: 175, left: 60 }
+  // 달 표시가 커졌으니(달 56px + 화살표·라벨) 가장자리에서 더 안쪽에
+  insetRef.current = size.width < 700 ? { top: 120, right: 92, bottom: 200, left: 92 } : { top: 100, right: 110, bottom: 200, left: 110 }
 
   const moonAz = useMemo(() => ((Math.atan2(sky.lookDir[0], -sky.lookDir[2]) * 180) / Math.PI + 360) % 360, [sky.lookDir])
   const sunAz = useMemo(() => ((Math.atan2(sky.sunDir[0], -sky.sunDir[2]) * 180) / Math.PI + 360) % 360, [sky.sunDir])
