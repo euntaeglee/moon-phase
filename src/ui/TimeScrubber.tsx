@@ -67,6 +67,11 @@ export default function TimeScrubber({ className = '', autoplay = false, fast = 
     const step = (ts: number) => {
       const dt = Math.min(0.1, (ts - last) / 1000)
       last = ts
+      // '달의 과학'이 열려 있으면 뒤의 시간은 멈춤 (가려져 있고, 매 프레임 갱신이 창 렌더를 밀어냄)
+      if (useApp.getState().science !== null) {
+        raf.current = requestAnimationFrame(step)
+        return
+      }
       const cur = useApp.getState().fixedTime ?? Date.now()
       const next = cur + dt * 1000 * SPEEDS[speedIdx]
       // 창 끝에 닿으면 창을 옮겨 계속 재생

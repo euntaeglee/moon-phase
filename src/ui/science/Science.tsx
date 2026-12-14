@@ -51,7 +51,26 @@ export default function Science() {
     article.current?.scrollTo({ top: 0 })
   }, [key])
 
-  const go = (i: number) => setScience(CHAPTERS[(i + CHAPTERS.length) % CHAPTERS.length])
+  // 챕터가 바뀐 방향 (다음 = 1, 이전 = -1) — 새 본문이 그쪽에서 미끄러져 들어옴
+  const dir = useRef(0)
+  const go = (i: number) => {
+    dir.current = i > idx ? 1 : -1
+    setScience(CHAPTERS[(i + CHAPTERS.length) % CHAPTERS.length])
+  }
+  // 모바일: 본문을 좌우로 쓸어넘기면 이전·다음 챕터 (세로 스크롤과 헷갈리지 않게 가로로 뚜렷할 때만)
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null)
+  const onTouchStart = (e: React.TouchEvent) => {
+    const p = e.touches[0]
+    swipe.current = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, t: performance.now() } : null
+  }
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const s0 = swipe.current
+    swipe.current = null
+    if (!s0) return
+    const p = e.changedTouches[0]
+    const dx = p.clientX - s0.x, dy = p.clientY - s0.y
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6 && performance.now() - s0.t < 800) go(idx + (dx < 0 ? 1 : -1))
+  }
   const close = () => setScience(null)
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') close()
@@ -92,7 +111,7 @@ export default function Science() {
               <li key={k}>
                 <button
                   aria-current={k === key ? 'page' : undefined}
-                  onClick={() => setScience(k)}
+                  onClick={() => go(CHAPTERS.indexOf(k))}
                 >
                   <span className="sci-num">{num(i)}</span>
                   <span className="sci-nav-title">{sci.chapters[k].title}</span>
@@ -102,7 +121,13 @@ export default function Science() {
           </ol>
         </nav>
 
-        <article className="sci-article" ref={article} key={key}>
+        <article
+          className={`sci-article${dir.current > 0 ? ' sci-in-next' : dir.current < 0 ? ' sci-in-prev' : ''}`}
+          ref={article}
+          key={key}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
           <p className="sci-eyebrow" aria-label={sci.chapterOf(idx + 1, CHAPTERS.length)}>
             <span>{num(idx)}</span>
             <i />

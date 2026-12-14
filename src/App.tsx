@@ -3,7 +3,7 @@
  * 지구본·지도 캔버스는 한 번 띄우면 숨겨 두고 유지(렌더 정지) → 단계 사이를 크로스페이드.
  * 정보 패널은 모든 단계에서 오른쪽에 유지.
  */
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { type ComponentType, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { Stage } from './store/app'
 import { useT } from './i18n'
 import { useApp } from './store/app'
@@ -20,7 +20,6 @@ import './ui/ui.css'
 
 const MapStage = lazy(() => import('./ui/MapStage'))
 const loadScience = () => import('./ui/science/Science')
-const Science = lazy(loadScience)
 const MoonStage = lazy(() => import('./ui/MoonStage'))
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
 const LANDED_HOLD_MS = 150
@@ -69,12 +68,19 @@ export default function App() {
     )
   }, [])
 
-  // '달의 과학'은 누른 뒤 받으면 한참 반응이 없음 → 인트로가 끝나고 한가할 때 미리 받아 둠
+  // '달의 과학': 인트로가 끝나고 한가할 때 미리 받아 일반 상태로 들고 있음.
+  // (React.lazy의 재시도 렌더는 우선순위가 낮아, 지구본 자동 재생처럼 매 프레임 갱신이 있으면 계속 밀려 창이 안 뜸)
+  const [Science, setScience] = useState<ComponentType | null>(null)
+  const wantScience = useApp((s) => s.science !== null)
   useEffect(() => {
-    if (stage === 'intro') return
-    const id = window.setTimeout(() => loadScience().catch(() => {}), 2500)
-    return () => window.clearTimeout(id)
-  }, [stage === 'intro']) // eslint-disable-line react-hooks/exhaustive-deps
+    if (Science || (stage === 'intro' && !wantScience)) return
+    let live = true
+    const id = window.setTimeout(() => loadScience().then((m) => live && setScience(() => m.default), () => {}), wantScience ? 0 : 2500)
+    return () => {
+      live = false
+      window.clearTimeout(id)
+    }
+  }, [Science, stage === 'intro', wantScience]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const showGlobe = stage === 'globe' || (stage === 'intro' && after === 'globe' && sceneLoaded)
   // 한 번 띄운 지구본은 숨겨 두고 유지 (카메라 상태 보존, 3D 라벨 언마운트 오류 방지). 숨김 중엔 렌더 정지
@@ -152,11 +158,7 @@ export default function App() {
         </div>
       )}
       <InfoPanel />
-      {scienceOpen && (
-        <Suspense fallback={null}>
-          <Science />
-        </Suspense>
-      )}
+      {scienceOpen && Science && <Science />}
       {stage === 'intro' && <Intro ready={introReady} onDone={finishIntro} />}
     </div>
   )

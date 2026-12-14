@@ -240,3 +240,10 @@
 .sd-progress .sd-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--halo); opacity: 0.55; border-radius: 2px; }
 .sd-progress .sd-thumb { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 0 4px var(--halo-soft), 0 0 12px var(--halo); }
 .sd-illusion .sd-ring-dashed, .sd-illusion .sd-ruler { animation: fade-in 0.5s var(--ease) both; }
+
+/* 챕터 전환: 넘긴 방향에서 새 본문이 미끄러져 들어옴 */
+.sci-in-next { animation: sci-slide-next 0.45s var(--ease) both; }
+.sci-in-prev { animation: sci-slide-prev 0.45s var(--ease) both; }
+@keyframes sci-slide-next { from { opacity: 0; transform: translateX(36px); } }
+@keyframes sci-slide-prev { from { opacity: 0; transform: translateX(-36px); } }
+@media (prefers-reduced-motion: reduce) { .sci-in-next, .sci-in-prev { animation: none; } }
