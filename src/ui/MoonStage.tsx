@@ -11,6 +11,7 @@ import type { MoonControls, MoonInfo } from '../scenes/Moon/MoonScene'
 import { useApp } from '../store/app'
 import { hasWebGL } from './GlobeStage'
 import TimeScrubber from './TimeScrubber'
+import { InPanel, usePanelSlot } from './panelSlot'
 
 const MoonScene = lazy(() => import('../scenes/Moon/MoonScene'))
 
@@ -24,8 +25,9 @@ class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, {
   }
 }
 
-export default function MoonStage({ onExit }: { onExit: () => void }) {
+export default function MoonStage() {
   const t = useT()
+  const slot = usePanelSlot()
   const lang = useApp((s) => s.lang)
   const [site, setSite] = useState(LUNAR_SITES[0].key)
   const [info, setInfo] = useState<MoonInfo | null>(null)
@@ -75,13 +77,6 @@ export default function MoonStage({ onExit }: { onExit: () => void }) {
 
       <div className="ground-hud lunar-hud">
         <div className="ground-nav">
-          <button className="ground-back" onClick={onExit}>
-            <svg viewBox="0 0 16 16" aria-hidden>
-              <circle cx="8" cy="8" r="6" />
-              <path d="M2 8h12M8 2c2 2 2.6 3.8 2.6 6S10 12 8 14M8 2C6 4 5.4 5.8 5.4 8S6 12 8 14" />
-            </svg>
-            <span>{t.moonwalk.back}</span>
-          </button>
           {earthUp && (
             <button className="ground-back" onClick={() => controls.current?.lookAtEarth()}>
               <svg viewBox="0 0 16 16" aria-hidden>
@@ -94,6 +89,8 @@ export default function MoonStage({ onExit }: { onExit: () => void }) {
         </div>
         <p className={`ground-hint${interacted ? ' is-done' : ''}`}>{touch ? t.moonwalk.hintTouch : t.moonwalk.hint}</p>
 
+        {/* 착륙지·해·지구 정보는 정보 패널 안으로 (모바일은 하단 시트) — 화면을 가리지 않게 */}
+        <InPanel slot={slot}>
         <div className="lunar-card">
           <p className="eyebrow">{t.moonwalk.title}</p>
           <label className="lunar-site">
@@ -126,6 +123,7 @@ export default function MoonStage({ onExit }: { onExit: () => void }) {
             {info && info.walked > 1 && <> · {t.moonwalk.walked(walked)}</>}
           </p>
         </div>
+        </InPanel>
         <TimeScrubber />
         <p className="ground-attr">{t.moonwalk.note}</p>
       </div>

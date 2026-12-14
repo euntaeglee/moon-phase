@@ -303,12 +303,6 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
               </>
             )}
             <div className="map-card-actions">
-              <button className="btn-ghost" onClick={onExit}>
-                <svg viewBox="0 0 16 16" aria-hidden>
-                  <path d="M13 8H3M7 4L3 8l4 4" />
-                </svg>
-                <span>{t.map.toGlobe}</span>
-              </button>
               <button className="btn-primary" onClick={onDescend}>
                 <span>{t.map.descend}</span>
                 <svg viewBox="0 0 16 16" aria-hidden>

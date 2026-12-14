@@ -136,7 +136,7 @@ export default function App() {
       )}
       {stage === 'lunar' && (
         <Suspense fallback={null}>
-          <MoonStage onExit={toGlobe} />
+          <MoonStage />
         </Suspense>
       )}
       {showGround && (
