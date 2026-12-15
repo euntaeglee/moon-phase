@@ -13,9 +13,15 @@ import { meteorSkyFrag, meteorSkyVert } from '../../shaders/ground'
 import { TOKENS } from '../../styles/tokens'
 import type { StarUniforms } from './ground'
 
-/** 실제 빈도 × 이 배율 (산발 유성 시간당 10개 → 1분에 하나 남짓). 화면에 '가끔' 보이게 하는 연출 */
-export const METEOR_BOOST = 7
-const MAX_PER_S = 0.6
+/**
+ * 화면 빈도 = (BASE_HR + 실제 시간당 개수 × BOOST) / 3600 per 초.
+ * 산발만 있는 밤 ~20초에 하나, 쌍둥이자리 극대 ~3초에 하나 — '가끔' 보이게 하는 연출 (실제 수는 패널에)
+ */
+export const METEOR_BASE_HR = 120
+export const METEOR_BOOST = 10
+const MAX_PER_S = 0.5
+/** 생성이 실패하면(시야에 하늘이 없음 등) 이만큼 동안 다음 프레임에 다시 시도 */
+const RETRY_S = 2
 const POOL = 4
 const SEG = 12
 const DEG = Math.PI / 180
@@ -78,22 +84,29 @@ export default function Meteors({ sky, starU, cover, active, reducedMotion }: { 
   const meshes = useRef<(THREE.Mesh | null)[]>([])
   const tmp = useMemo(() => ({ a: v(), b: v(), c: v(), d: v(), q: new THREE.Quaternion(), warm: new THREE.Color(TOKENS.dusk).lerp(new THREE.Color(TOKENS.halo), 0.45), white: new THREE.Color(TOKENS.moon), cool: new THREE.Color(TOKENS.cool) }), [])
   const skyRef = useRef(sky)
+  const pending = useRef(0)
   skyRef.current = sky
 
   useFrame(({ camera }, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1)
     const S = skyRef.current
-    const vis = active && !reducedMotion ? starU.uOpacity.value * Math.pow(1 - Math.min(1, cover), 1.5) : 0
+    // 밤(별이 보이는 정도)·맑음 → 밝기와 빈도
+    const night = active && !reducedMotion ? starU.uOpacity.value : 0
+    const clear = Math.pow(1 - Math.min(1, cover), 1.5)
+    const vis = Math.min(1, night * 1.6) * (0.4 + 0.6 * clear)
     // 생성
     const showers = S.showers.filter((s) => s.hr > 0.05)
     const total = S.sporadicHr + showers.reduce((n, s) => n + s.hr, 0)
-    const rate = Math.min(MAX_PER_S, (total * METEOR_BOOST) / 3600) * vis
-    if (vis > 0.05 && Math.random() < rate * dt) {
+    const rate = Math.min(MAX_PER_S, (METEOR_BASE_HR + total * METEOR_BOOST) / 3600) * THREE.MathUtils.smoothstep(night, 0.15, 0.5) * clear
+    // 프레임이 느려도 빈도는 그대로 (dt를 자르지 않은 값으로)
+    if (rate > 0 && Math.random() < 1 - Math.exp(-rate * Math.min(dtRaw, 1))) pending.current = RETRY_S
+    if (pending.current > 0) {
+      pending.current -= dt
       const slot = pool.find((p) => !p.live)
       if (slot) {
         let pick = Math.random() * total
         const sh = showers.find((s) => (pick -= s.hr) < 0) ?? null
-        spawn(slot, sh ? { radiant: sh.radiant, r: sh.shower.r, v: sh.shower.v } : { radiant: null, r: 3, v: S.sporadicV }, camera as THREE.PerspectiveCamera)
+        if (spawn(slot, sh ? { radiant: sh.radiant, r: sh.shower.r, v: sh.shower.v } : { radiant: null, r: 3, v: S.sporadicV }, camera as THREE.PerspectiveCamera)) pending.current = 0
       }
     }
     // 갱신
@@ -153,22 +166,22 @@ export default function Meteors({ sky, starU, cover, active, reducedMotion }: { 
     }
   })
 
-  function spawn(slot: (typeof pool)[number], src: { radiant: [number, number, number] | null; r: number; v: number }, cam: THREE.PerspectiveCamera) {
-    // 시야 안, 지평선 위 8° 이상인 지점
+  function spawn(slot: (typeof pool)[number], src: { radiant: [number, number, number] | null; r: number; v: number }, cam: THREE.PerspectiveCamera): boolean {
+    // 시야 안, 지평선 위 7° 이상 — 가로는 가운데 쪽(시선 방향은 '시야 비우기'로 건물이 낮아 하늘이 트여 있음), 세로는 위쪽
     const P = tmp.c
     let ok = false
-    for (let i = 0; i < 8 && !ok; i++) {
-      P.set(Math.random() * 1.7 - 0.85, Math.random() * 1.2 - 0.3, 0.5).unproject(cam).sub(cam.position).normalize()
-      ok = P.y > Math.sin(8 * DEG)
+    for (let i = 0; i < 12 && !ok; i++) {
+      P.set((Math.random() * 2 - 1) * 0.6, 0.05 + Math.random() * 0.85, 0.5).unproject(cam).sub(cam.position).normalize()
+      ok = P.y > Math.sin(7 * DEG)
     }
-    if (!ok) return
+    if (!ok) return false
     let dir: THREE.Vector3
     let lenScale = 1
     if (src.radiant) {
       const R = tmp.d.set(src.radiant[0], src.radiant[1], src.radiant[2]).normalize()
       const cosD = R.dot(P)
       const sinD = Math.sqrt(Math.max(0, 1 - cosD * cosD))
-      if (sinD < 0.05) return
+      if (sinD < 0.05) return false
       // 복사점에서 멀어지는 방향 (P에서의 접선)
       dir = v().copy(P).multiplyScalar(cosD).sub(R).normalize()
       lenScale = 0.35 + 0.65 * sinD
@@ -200,10 +213,11 @@ export default function Meteors({ sky, starU, cover, active, reducedMotion }: { 
       axis,
       len,
       trail: len * (0.3 + 0.25 * fast),
-      width: (0.0009 + 0.0011 * Math.sqrt(b)) * 1.2,
+      width: 0.0013 + 0.0012 * Math.sqrt(b),
       head: 0.7 + 0.5 * Math.sqrt(b),
-      bright: Math.min(1.6, 0.35 + 0.55 * Math.sqrt(b)),
+      bright: Math.min(1.6, 0.55 + 0.5 * Math.sqrt(b)),
     }
+    return true
   }
 
   if (reducedMotion) return null
