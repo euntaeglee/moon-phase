@@ -48,3 +48,6 @@ Credit: NASA Earth Observatory / Visible Earth (Blue Marble NG, Black Marble 201
 
 ## 앱 아이콘·파비콘
 - `public/icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon.ico`: `scripts/build-icons.py`가 위의 NASA LRO LROC 달 지도로 그린 초승달(지구조 포함). `favicon.svg`는 같은 그림의 단순화판(직접 작성)
+
+## 유성우 달력
+- 활동 기간·극대(태양 황경)·ZHR·복사점·속도·집단 지수: International Meteor Organization (IMO) Meteor Shower Calendar 공개값을 정리해 `src/astro/meteors.ts`에 숫자로 넣음 (파일 에셋 없음).

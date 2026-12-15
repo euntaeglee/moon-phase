@@ -49,7 +49,9 @@ import { buildPointCloud } from './pointCloud'
 import { useApp } from '../../store/app'
 import type { Inset } from '../common/indicator'
 import { type ScreenLabel, ScreenLabels } from '../common/ScreenLabels'
+import type { MeteorSky } from '../../astro/meteors'
 import { CLEAR, type Weather } from '../../data/weather'
+import Meteors from './meteors'
 import { HZ_LABELS, BscStars, HorizonRing, type IndicatorEls, MoonIndicator, MoonSphere, RING_LABELS, type RidgeColors, Ridges, type StarUniforms, ringLabelPos } from './ground'
 import { silColor, dayFactor, skyColors } from './sky'
 import { handoff } from '../../store/handoff'
@@ -73,6 +75,8 @@ export interface MapSky {
   moonBody: Mat3
   /** 달 실제 각지름(°) */
   moonDiamDeg: number
+  /** 유성 — 산발·활동 중인 유성우(복사점·시간당 개수) */
+  meteors: MeteorSky
 }
 
 export type MapMode = 'map' | 'descent' | 'ground' | 'hidden'
@@ -1849,6 +1853,7 @@ function World(props: MapSceneProps) {
     <>
       <Sky shared={shared} sky={sky} starU={starU} wx={wx} />
       <Precip wx={wx} shared={shared} active={mode === 'ground' || mode === 'descent'} />
+      <Meteors sky={sky.meteors} starU={starU} cover={wx.cover} active={mode === 'ground' || mode === 'descent'} reducedMotion={reducedMotion} />
       <MoonSphere
         dir={moonDir}
         body={sky.moonBody}

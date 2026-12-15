@@ -1152,6 +1152,21 @@ dl { margin: 0; }
 .quick .val { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font: 17px/1.15 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--moon); }
 .quick .is-super .val { color: var(--halo); }
 .quick .tag { font-size: 10px; }
+/* 유성우 한 줄 — 활동 기간에만 */
+.meteor-line {
+  display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 12px 0 14px; border-bottom: 1px solid var(--line);
+  font: 12.5px/1.45 var(--font-body); color: var(--moon-dim);
+  animation: rise 0.6s calc(0.3s + var(--i) * 0.16s) var(--ease) both;
+}
+.meteor-line b { font-weight: 500; color: var(--halo); }
+.meteor-line small { display: block; margin-top: 2px; font-size: 11px; opacity: 0.75; }
+/* 비스듬히 긋는 작은 유성 표시 */
+.meteor-mark { position: relative; flex: none; width: 16px; height: 1px; top: -3px; transform: rotate(-28deg); background: linear-gradient(90deg, transparent, var(--halo)); }
+.meteor-mark::after { content: ''; position: absolute; right: -1px; top: -1.5px; width: 4px; height: 4px; border-radius: 50%; background: var(--halo); box-shadow: 0 0 6px var(--halo); }
+@media (prefers-reduced-motion: no-preference) {
+  .meteor-mark { animation: meteor-mark 5s 1.2s var(--ease) infinite; }
+}
+@keyframes meteor-mark { 0%, 70% { opacity: 1; } 80% { opacity: 0.25; } 100% { opacity: 1; } }
 /* '자세히' 안의 소단원 — 테두리·여백을 줄여 한 덩어리로 */
 .panel-more-body .panel-sub { padding: 14px 0 16px; border-bottom: 1px dashed var(--line); animation: none; }
 .panel-more-body .panel-sub:last-of-type { margin-bottom: 8px; }

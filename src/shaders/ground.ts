@@ -385,3 +385,42 @@ export const ridgeFrag = /* glsl */ `
     #include <colorspace_fragment>
   }
 `
+
+/**
+ * 유성 — 하늘 구(반지름 50 km, 별과 같은 먼 깊이) 위에 그린 띠. CPU가 꼬리→머리 호를 따라 꼭짓점 방향을 만든다.
+ * uv.x: 0 = 꼬리 · 1 = 머리, uv.y: −1~1 폭. uTrain = 1이면 지나간 자리에 남는 옅은 흔적(유성흔)만.
+ */
+export const meteorSkyVert = /* glsl */ `
+  varying vec2 vUv;
+  varying float vAlt;
+  void main() {
+    vUv = uv;
+    vec3 dir = normalize(position);
+    vAlt = dir.y;
+    vec4 mv = modelViewMatrix * vec4(dir * 50000.0, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_Position.z = gl_Position.w * 0.99999;
+  }
+`
+
+export const meteorSkyFrag = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uAlpha;
+  uniform float uHead;   // 머리 밝기 (밝은 유성일수록 큼, 1 넘으면 블룸)
+  uniform float uTrain;
+  varying vec2 vUv;
+  varying float vAlt;
+  void main() {
+    float v = abs(vUv.y);
+    float u = vUv.x;
+    // 꼬리: 머리 쪽으로 갈수록 밝고, 가운데 가는 심
+    float tail = pow(u, 2.2) * exp(-v * v * 9.0);
+    float head = exp(-pow((1.0 - u) * 14.0, 2.0)) * exp(-v * v * 3.0) * uHead;
+    float train = (1.0 - abs(u * 2.0 - 1.0)) * exp(-v * v * 2.0) * 0.35;
+    float a = mix(tail + head, train, uTrain) * uAlpha;
+    // 지평선 근처는 공기에 묻힘
+    a *= smoothstep(0.0, 0.06, vAlt);
+    gl_FragColor = vec4(uColor * a, 1.0);
+    #include <colorspace_fragment>
+  }
+`

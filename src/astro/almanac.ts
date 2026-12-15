@@ -5,7 +5,8 @@
 import { type DayEvents, type Location, type QuarterEvent, getDayEvents, getMoonState, nextRiseSet, transitAltitude, upcomingQuarters } from './moon'
 import { type ApsisEvent, type FullMoonInfo, type LunarEclipseEvent, currentOrNextFullMoon, nextLunarEclipse, orbitContext } from './events'
 import { type KoreanLunarDate, koreanLunarDate } from './lunar'
-import { startOfNextZonedDay, startOfZonedDay } from './time'
+import { type ShowerOutlook, showerOutlook } from './meteors'
+import { startOfNextZonedDay, startOfZonedDay, tzOffsetMinutes } from './time'
 
 export type Interval = [Date, Date]
 
@@ -48,6 +49,8 @@ export interface Almanac {
   orbit: { perigee: ApsisEvent; apogee: ApsisEvent; next: ApsisEvent }
   eclipse: LunarEclipseEvent
   lunar: KoreanLunarDate | null
+  /** 활동 중이거나 다음에 오는 유성우 */
+  meteors: ShowerOutlook
 }
 
 /** 하루치 계산 키 — 이 값이 같으면 getAlmanac 결과를 재사용 */
@@ -77,5 +80,6 @@ export function getAlmanac(date: Date, loc: Location, tz: string): Almanac {
     orbit: orbitContext(date),
     eclipse: nextLunarEclipse(date, loc),
     lunar: koreanLunarDate(date, tz),
+    meteors: showerOutlook(date, loc, tzOffsetMinutes(date, tz)),
   }
 }

@@ -8,6 +8,7 @@
  */
 import { PanelViewOffset, panelInset } from '../common/panelInset'
 import { radialTexture } from '../common/radialTexture'
+import { SHOWERS, showerZhr, solarLongitude } from '../../astro/meteors'
 import { OrbitControls } from '@react-three/drei'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
@@ -376,11 +377,16 @@ function SkyField({ reducedMotion }: { reducedMotion?: boolean }) {
   )
 }
 
-/** 유성 — 몇 초에 하나, 시야 안 하늘을 비스듬히 긋고 사라짐 (모션 줄이기면 없음) */
-function Meteors({ reducedMotion }: { reducedMotion?: boolean }) {
+/**
+ * 유성 — 시야 안 하늘을 비스듬히 긋고 사라짐 (모션 줄이기면 없음).
+ * 평소엔 드물게(15~40초에 하나), 큰 유성우 기간(실제 달력, ZHR)에는 잦게.
+ */
+function Meteors({ reducedMotion, zhr = 0 }: { reducedMotion?: boolean; zhr?: number }) {
+  const zhrRef = useRef(zhr)
+  zhrRef.current = zhr
   const ref = useRef<THREE.Mesh>(null)
   const u = useMemo(() => ({ uColor: { value: C(TOKENS.halo) }, uAlpha: { value: 0 } }), [])
-  const st = useRef({ t: -1, next: 2.5, dur: 0.9, from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 6 })
+  const st = useRef({ t: -1, next: 8, dur: 0.9, from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 6 })
   const tmp = useMemo(() => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), r: new THREE.Vector3(), up: new THREE.Vector3() }), [])
   useFrame(({ camera, clock }, dt) => {
     const m = ref.current
@@ -409,7 +415,9 @@ function Meteors({ reducedMotion }: { reducedMotion?: boolean }) {
     S.t += dt / S.dur
     if (S.t >= 1) {
       S.t = -1
-      S.next = now + 3 + Math.random() * 7
+      // 평균 간격: 평소 ~27초, ZHR 100이면 ~5초
+      const k = 1 + Math.min(zhrRef.current, 150) / 25
+      S.next = now + (15 + Math.random() * 25) / k
       m.visible = false
       return
     }
@@ -1376,6 +1384,12 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
   // 해 방향 하나로 지구·달·태양을 모두 비춤 → 지구 낮 면과 달 밝은 면이 늘 같은 해를 향함
   // 우주 시점에선 같은 해를 지구 몸체 좌표(sunLocal, 지구 셰이더용)와 화면 좌표(sun, 달·태양용)로
   const sunLocal = useMemo(() => v3(globeToThree(sky.sun)), [sky])
+  // 활동 중인 유성우의 가장 큰 ZHR — 시간 단위로만 다시 계산
+  const hourKey = Math.floor(time / 3600e3)
+  const showerZhrNow = useMemo(() => {
+    const lam = solarLongitude(new Date(hourKey * 3600e3))
+    return Math.max(0, ...SHOWERS.map((s) => showerZhr(s, lam)))
+  }, [hourKey])
   const sun = useMemo(() => fixV(sunLocal.clone()), [sunLocal, fix]) // eslint-disable-line react-hooks/exhaustive-deps
   const moonPos = useMemo(() => fixV(v3(globeToThree(sky.moon), (sky.moonDistanceKm / EARTH_RADIUS_KM) * k)), [sky, k, fix]) // eslint-disable-line react-hooks/exhaustive-deps
   const orbitPts = useMemo(() => orbit.map((p) => v3(globeToThree(p), k)), [orbit, k])
@@ -1405,7 +1419,7 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
       <group rotation-y={spin0}>
         <SkyField reducedMotion={reducedMotion} />
       </group>
-      <Meteors reducedMotion={reducedMotion} />
+      <Meteors reducedMotion={reducedMotion} zhr={showerZhrNow} />
       {/* 지구 둘레 우주의 깊이: 새까만 바탕 대신 남색 빛이 지구에서 멀어질수록 옅어짐 (가산, 지구 원반 뒤는 깊이로 가려짐) */}
       <Glow position={ORIGIN} size={ORBIT_R * 4.4} color={TOKENS.ink2} intensity={1.05} falloff={1.6} />
       <Glow position={ORIGIN} size={ORBIT_R * 9} color={TOKENS.cool} intensity={0.05} falloff={2} />

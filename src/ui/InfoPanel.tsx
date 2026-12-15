@@ -141,6 +141,9 @@ export default function InfoPanel() {
   const e = a.events
   const ecl = a.eclipse
   const fm = a.fullMoon
+  const mo = a.meteors
+  const moName = t.meteor.shower(t.meteor.names[mo.shower.id])
+  const moHr = mo.tonight ? Math.round(mo.tonight.maxHr) : 0
   // 한 문장 답: 떠 있으면 어디에·언제 지는지, 아래면 언제 뜨는지
   const nextSet = up ? (e.moonset && e.moonset > now ? e.moonset : a.nextMoonset) : null
   const nextRise = !up ? a.nextMoonrise : null
@@ -219,6 +222,19 @@ export default function InfoPanel() {
           </div>
         </div>
 
+        {/* ── 유성우 기간이고 오늘 밤 보일 만하면 한 줄 ── */}
+        {mo.active && moHr >= 3 && (
+          <p className="meteor-line" style={{ ['--i' as string]: 1 }}>
+            <span className="meteor-mark" aria-hidden />
+            <span>
+              <b>{moName}</b> · {t.meteor.rate(moHr)}
+              <small>
+                {t.meteor.bestAt(time(mo.tonight!.at))} · {t.meteor.moon[mo.tonight!.moon]} · {t.meteor.basis}
+              </small>
+            </span>
+          </p>
+        )}
+
         {/* ── ⑤ 궤도와 칭동 (자세히) ── */}
         <details className="panel-more" style={{ ['--i' as string]: 2 }}>
           <summary>
@@ -293,6 +309,17 @@ export default function InfoPanel() {
                 <Row label={`${t.panel.eclipse} · ${t.eclipse[ecl.kind]}`} accent={ecl.visibility !== 'none'}>
                   {fmtShortDate(ecl.peak, lang, tz)} {time(ecl.peak)}
                   <small className={ecl.visibility === 'none' ? 'row-sub dim-text' : 'row-sub'}>{t.eclipse[`visible_${ecl.visibility}`]}</small>
+                </Row>
+                <Row label={`${mo.active ? t.meteor.label : t.meteor.next} · ${t.meteor.names[mo.shower.id]}`} accent={mo.active && moHr >= 3}>
+                  {(mo.peak < now ? t.meteor.peakPast : t.meteor.peak)(fmtShortDate(mo.peak, lang, tz))}
+                  {mo.active && mo.tonight && moHr >= 1 ? (
+                    <>
+                      <small className="row-sub">{t.meteor.tonight(moHr, time(mo.tonight.at))}</small>
+                      <small className="row-sub dim-text">{t.meteor.moon[mo.tonight.moon]}</small>
+                    </>
+                  ) : (
+                    mo.active && <small className="row-sub dim-text">{t.meteor.tonightFew}</small>
+                  )}
                 </Row>
               </dl>
             </Section>

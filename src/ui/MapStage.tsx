@@ -5,6 +5,7 @@
  */
 import { Component, type ReactNode, Suspense, createRef, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { brightLimbAngle, moonLookTarget, getMoonState, horizonToVec } from '../astro/moon'
+import { meteorSky } from '../astro/meteors'
 import { eqjToLocal, moonBodyToLocal } from '../astro/sky'
 import { compassIndex } from '../astro/events'
 import type { Origin } from '../data/tileMath'
@@ -115,6 +116,7 @@ export default function MapStage({ mode, enterId, onDescend, onExit, onUp, onLan
       eqj: eqjToLocal(d, place),
       moonBody: moonBodyToLocal(d, place),
       moonDiamDeg: m.apparentDiameterDeg,
+      meteors: meteorSky(d, place),
     }
     return { sky, look, moon: { ...m, limbAngle: brightLimbAngle(m.direction, m.sunDirection) }, moonAz: look.azimuth, sunAz: m.sunHorizon.azimuth }
   }, [bucket, place])
