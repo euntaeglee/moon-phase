@@ -165,7 +165,7 @@
 | M6 | `m6-science` | 달의 과학 메뉴 10챕터 (한/영) | ✅ 10개 다이어그램 모두 지금 시각·위치에서 시작, '지금 상태로' 초기화, lazy 청크(30KB) |
 | M7 | `m7-polish` | 모바일(자이로·바텀시트), 성능, 접근성, 폴백, OG 이미지·파비콘 | ✅ 자이로(iOS 권한), 적응형 DPR, 모달 포커스·Esc, 위치 기억(동의), OG·아이콘·매니페스트 · ⚠️ Lighthouse·60fps·자이로 실동작은 실기기에서 확인 필요 |
 | M7+ | main | 지구본 실사 지도 (NASA Blue Marble 12월 · Black Marble 2016 · 구름) | ✅ 낮 지도·도시 불빛·구름 지도를 기존 셰이더(대기 산란·바다 반사·블룸)에 합침, 낮/밤 경계에서 불빛이 박명 따라 켜짐, 레이어별 절차적 폴백(지도 차단 스크린샷 확인) · ⚠️ NASA 호스트는 클라우드에서 차단 → 사용자가 원본을 올려 변환 |
-| M8 | — | h,Lab 배포 | `moon.interaction.hnine.com`(가칭) 공개 |
+| M8 | main | h,appen 배포 | ✅ https://luna.interaction.hnine.com (사내 전용) · h,appen 페이지 https://happen.interaction.hnine.com/items/luna · 회사 전체 공개, 분류 3D·WebGL |
 
 ## 8. 배포
 
@@ -173,7 +173,12 @@
 - `euntaeglee/moon-phase`를 Vercel에 Import → 브랜치 푸시마다 프리뷰 URL, main은 프로덕션. 설정은 `vercel.json`.
 - 키·토큰 없이 Git 연동만 사용. h,Lab 배포는 M8에서.
 
-### 8.1 h,Lab
+### 8.1 h,appen (2026-12-15 배포 완료)
+- 실제 배포: h,appen `deploy` (name=`luna`) → https://luna.interaction.hnine.com. `dist/`를 zip으로 묶어 upload → deploy. 아이콘 `public/icon-512.png`, 커버 `public/og.jpg`.
+- 클라우드에서는 Default 환경 허용 목록에 `happen.interaction.hnine.com` 추가함. 계정에 Interaction Infra 연결이 필요(https://happen.interaction.hnine.com/build/deploy 한 번 열기).
+- 재배포: 같은 name으로 deploy하면 새 파일로 갱신.
+
+#### (이전 계획) h,Lab
 - 빌드 산출물 `dist/` (정적, `base: './'`) 를 h,Lab **deploy** 로 올림 → `<name>.interaction.hnine.com`.
 - 가장 쉬운 경로: **로컬 Claude Code**에서 h-lab 커넥터 연결 후 요청
   ```
