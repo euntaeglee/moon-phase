@@ -7,6 +7,7 @@
  * - 조작: 드래그 회전(관성), 휠/핀치 줌, 클릭 = 위치 선택
  */
 import { PanelViewOffset, panelInset } from '../common/panelInset'
+import { radialTexture } from '../common/radialTexture'
 import { OrbitControls } from '@react-three/drei'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
@@ -459,20 +460,6 @@ const MOON_SLOPE = 'assets/moon/slope-4.webp'
 const SLOPE_K = 1.3285
 /** 달: 실제 지도 + 지형 + 몸체 축(동주기 자전·칭동)대로 돌림 → 공전하는 동안 늘 같은 면이 지구를 봄 */
 /** 둥근 빛 번짐 텍스처 (가운데 1 → 가장자리 0), stops: [반지름 0~1, 밝기] */
-function radialTexture(stops: [number, number][]): THREE.CanvasTexture {
-  const N = 256
-  const c = document.createElement('canvas')
-  c.width = c.height = N
-  const g = c.getContext('2d')!
-  const grad = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
-  for (const [r, a] of stops) grad.addColorStop(r, `rgba(255,255,255,${a})`)
-  g.fillStyle = grad
-  g.fillRect(0, 0, N, N)
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
 /** 태양 — 카메라에서 늘 같은 거리(하늘 구처럼 시차 없음), 실제 해 방향. 지구에 가리면 깊이로 가려짐 */
 const SUN_D = 52
 const SUN_DISC = 0.008 // 원반 반지름 (방향 단위, ≈0.46° — 실제 해(0.27°)보다 조금 크게, 지구본 연출 배율)

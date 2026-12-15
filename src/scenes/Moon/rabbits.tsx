@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { TOKENS } from '../../styles/tokens'
+import { radialTexture } from '../common/radialTexture'
 import type { Terrain } from './terrain'
 
 const G = 1.62
@@ -228,15 +229,7 @@ function play(inst: Inst, clip: Clip, fade = 0.35, ts = 1) {
 }
 
 function dustTexture() {
-  const c = document.createElement('canvas')
-  c.width = c.height = 64
-  const x = c.getContext('2d')!
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
-  g.addColorStop(0, 'rgba(255,255,255,1)')
-  g.addColorStop(1, 'rgba(255,255,255,0)')
-  x.fillStyle = g
-  x.fillRect(0, 0, 64, 64)
-  return new THREE.CanvasTexture(c)
+  return radialTexture([[0, 1], [1, 0]], 64)
 }
 
 export default function Rabbits({
