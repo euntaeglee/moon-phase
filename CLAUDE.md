@@ -35,6 +35,11 @@ npm run build      # tsc + vite build → dist/
 - 사용자 위치를 외부 서버로 저장/전송하지 말 것 (지오코딩 요청, Open-Meteo 날씨 요청 제외 — 날씨는 사용자 허용, 2026-12-09, 좌표 소수 2자리로 반올림).
 - 저작권 있는 이미지·폰트 무단 사용 금지 (NASA/OSM 등 공개 데이터는 출처 표기).
 
-## 배포
-- h,Lab deploy → `<name>.interaction.hnine.com`. 방법은 `docs/PLAN.md` §8.
-- 클라우드 환경에서는 `lab.interaction.hnine.com`이 네트워크 정책상 막혀 있을 수 있음 → 막히면 시도 반복하지 말고 사용자에게 알릴 것.
+## 배포 (두 곳 모두 항상 최신 `main`)
+1. **Vercel** https://moon-phase-mu.vercel.app — `main` push 시 자동.
+2. **h,appen** https://luna.interaction.hnine.com — `main` push 직후 매번 happen 커넥터 `deploy`로 재배포.
+   - `name=luna`(같은 이름이면 기존 앱 갱신, title·summary·readme 등은 생략해 유지). `npm run build` → `dist/`를 zip → `upload(purpose=zip, target=luna)`가 준 curl로 올림 → `deploy(name=luna, runtime=static, zip_upload=upl_…)`.
+   - happen 도구가 세션에 없으면: Vercel만 반영됐다고 알리고, claude.ai 커넥터(https://claude.ai/customize/connectors → "h,appen AI") 연결 후 새 세션을 열라고 안내. 사용자가 올리기 키를 주면 그 세션에서만 HTTP(`/u/api/<tool>`)로 대신 사용(키는 어디에도 기록 금지).
+   - 사이트 접속은 사내 전용(회사 로그인). 외부 공유는 Vercel 주소로.
+   - 클라우드 네트워크 허용 목록에 `happen.interaction.hnine.com` 추가돼 있음(2026-12-15). 막히면 반복 시도 말고 알릴 것.
+- 자세한 내용은 `docs/PLAN.md` §8.
