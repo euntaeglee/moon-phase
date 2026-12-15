@@ -12,9 +12,10 @@ export function maxDpr() {
   return typeof window === 'undefined' ? 1 : Math.min(2, window.devicePixelRatio || 1)
 }
 
-export function useAdaptiveDpr() {
+/** enabled=false 동안은 측정하지 않음(로딩 중 프레임 저하로 해상도를 흔들지 않게) */
+export function useAdaptiveDpr(enabled = true) {
   const [dpr, setDpr] = useState(maxDpr)
-  const monitor = (
+  const monitor = enabled && (
     <PerformanceMonitor
       bounds={(refresh) => (refresh > 90 ? [50, 80] : [42, 56])}
       flipflops={4}

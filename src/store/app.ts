@@ -41,7 +41,7 @@ export interface AppState {
   science: string | null
   /** 사용자가 '이 기기에 위치 기억하기'를 켰는지 */
   remember: boolean
-  /** 지구본 보는 시점 — sat: 내 위치 상공 정지위성(지구 고정, 기본) / space: 별에 고정된 우주(지구 자전, 달이 궤도선을 따라) */
+  /** 지구본 보는 시점 — sat: 내 위치 상공 정지위성(지구 고정) / space: 별에 고정된 우주(지구 자전, 달이 궤도선을 따라, 기본) */
   globeView: 'sat' | 'space'
   /** 첫 방문 안내(Coach) 다시 보기 요청 (값이 바뀔 때마다 한 번) */
   coachId: number
@@ -143,7 +143,7 @@ export const useApp = create<AppState>((set, get) => ({
   togglePanel: (open) => set((s) => ({ panelOpen: open ?? !s.panelOpen })),
   science: null,
   setScience: (science) => set({ science }),
-  globeView: 'sat',
+  globeView: 'space',
   coachId: 0,
   replayCoach: () => set((s) => ({ coachId: s.coachId + 1, panelOpen: typeof window !== 'undefined' && window.innerWidth > 860 ? s.panelOpen : false })),
   setGlobeView: (globeView) => set({ globeView }),

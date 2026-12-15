@@ -46,6 +46,8 @@ export function loadEarthMaps(
   onSettled: () => void,
   /** lite: 작게 보이는 곳(달 하늘의 지구)용 — 2K 낮·구름만, 밤 지도·4K 없음 (모바일 GPU 메모리) */
   opts: { lite?: boolean } = {},
+  /** 4K 낮 지도까지 끝남(성공이든 실패든) — 인트로가 이걸 기다려 화면 시작 후 큰 텍스처 교체로 끊기지 않게 */
+  onFull?: () => void,
 ): () => void {
   let live = true
   const owned: THREE.Texture[] = []
@@ -63,15 +65,16 @@ export function loadEarthMaps(
   first.then(() => {
     emit()
     if (live) onSettled()
-    if (opts.lite) return
+    if (opts.lite) return void (live && onFull?.())
     load(EARTH_MAP_URLS.dayLg, true, aniso).then((t) => {
       const big = take(t)
-      if (!big) return
+      if (!big) return void (live && onFull?.())
       const old = maps.day
       maps.day = big
       emit()
       // 4K가 셰이더에 들어간 뒤 2K 해제 (GPU 메모리)
       if (old) setTimeout(() => old.dispose(), 1000)
+      if (live) onFull?.()
     })
   })
   return () => {

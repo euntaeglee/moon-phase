@@ -2,6 +2,7 @@
  * 인트로 — 뒤에 이미 떠 있는 지구본 메인 화면 위에 옅은 막을 덮고, 질문 한 줄이 떠오른다
  * ('한 달의 반은 밤하늘에 달이 보이지 않는다' — 저녁 같은 시각 기준 1년 중 약 50%의 밤, 서울 계산).
  * 읽을 시간(최소 3.4 s, 빛나며 떠올라 은은하게 스러짐)이 지나고 다음 단계가 준비되면 막이 걷히며 그대로 메인 화면 (건너뛰기 버튼 없음).
+ * 인트로가 곧 로딩 — 지구본 텍스처·셰이더와 지표면 씬을 이 동안 다 데워 두고, 아래 선이 실제 준비 정도만큼 차오른다.
  */
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
@@ -9,7 +10,10 @@ import { useApp } from '../store/app'
 
 const DURATION = 3400
 
-export default function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
+/** 아주 느린 기기·망에서도 이 이상 붙잡지 않음 (App의 지표면 준비 한도 9 s보다 조금 길게) */
+const MAX_MS = 11000
+
+export default function Intro({ ready, progress, onDone }: { ready: boolean; progress: number; onDone: () => void }) {
   const t = useT()
   const lang = useApp((s) => s.lang)
   const [leaving, setLeaving] = useState(false)
@@ -28,8 +32,7 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
     const id = window.setInterval(() => {
       if (animDone.current && ready) setLeaving(true)
     }, 100)
-    // 아주 느린 기기에서도 5초 이상 붙잡지 않음
-    const cap = window.setTimeout(() => setLeaving(true), 6000)
+    const cap = window.setTimeout(() => setLeaving(true), MAX_MS)
     return () => {
       window.clearInterval(id)
       window.clearTimeout(cap)
@@ -52,7 +55,9 @@ export default function Intro({ ready, onDone }: { ready: boolean; onDone: () =>
           </span>
         ))}
       </p>
-      <i className="intro-line" aria-hidden />
+      <i className="intro-line" aria-hidden>
+        <b style={{ transform: `scaleX(${leaving ? 1 : progress})` }} />
+      </i>
     </div>
   )
 }

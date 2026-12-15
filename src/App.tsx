@@ -23,6 +23,8 @@ import './ui/ui.css'
 const MapStage = lazy(() => import('./ui/MapStage'))
 const loadScience = () => import('./ui/science/Science')
 const MoonStage = lazy(() => import('./ui/MoonStage'))
+/** 인트로가 지표면 씬 준비를 기다리는 한도 (첫 진입부터) — 넘으면 지구본으로 시작하고 준비는 숨긴 채 계속 */
+const MAP_WARM_MAX_MS = 9000
 /** 착지 후 눈높이 장면을 잠시 보여 준 뒤 하늘(ground)로 */
 const LANDED_HOLD_MS = 150
 
@@ -75,20 +77,32 @@ export default function App() {
   const [Science, setScience] = useState<ComponentType | null>(null)
   const wantScience = useApp((s) => s.science !== null)
   useEffect(() => {
-    if (Science || (stage === 'intro' && !wantScience)) return
+    // 인트로(로딩) 동안 미리 받아 둠 — 시작 뒤에 코드 파싱이 끼어 끊기지 않게
+    if (Science) return
     let live = true
-    const id = window.setTimeout(() => loadScience().then((m) => live && setScience(() => m.default), () => {}), wantScience ? 0 : 2500)
+    const id = window.setTimeout(() => loadScience().then((m) => live && setScience(() => m.default), () => {}), wantScience ? 0 : 1200)
     return () => {
       live = false
       window.clearTimeout(id)
     }
-  }, [Science, stage === 'intro', wantScience]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [Science, wantScience])
 
   const showGlobe = stage === 'globe' || (stage === 'intro' && after === 'globe' && sceneLoaded)
   // 한 번 띄운 지구본은 숨겨 두고 유지 (카메라 상태 보존, 3D 라벨 언마운트 오류 방지). 숨김 중엔 렌더 정지
   const [globeMounted, setGlobeMounted] = useState(false)
   if (showGlobe && !globeMounted) setGlobeMounted(true)
-  const introReady = after === 'ground' ? sceneLoaded : globeReady
+  // 지표면 씬(타일·점 구름·셰이더)을 인트로 동안 숨긴 채 준비 → 지구본이 시작된 뒤 무거운 작업이 끼어들지 않음
+  const [webgl] = useState(hasWebGL)
+  const [warmMap] = useState(() => webgl && after === 'globe' && !lowData())
+  const mapWarm = useApp((s) => s.mapReadyAt !== null)
+  const [mapGiveUp, setMapGiveUp] = useState(false)
+  useEffect(() => {
+    const id = window.setTimeout(() => setMapGiveUp(true), MAP_WARM_MAX_MS)
+    return () => window.clearTimeout(id)
+  }, [])
+  const introReady = after === 'ground' ? sceneLoaded : globeReady && (!warmMap || mapWarm || mapGiveUp)
+  // 인트로 아래 선 = 실제 준비 정도 (코드 → 지구본 → 지표면)
+  const introProgress = introReady ? 1 : after === 'ground' ? 0.4 : !sceneLoaded ? 0.12 : !globeReady ? 0.4 : 0.75
   const finishIntro = useCallback(() => setStage(after), [setStage, after])
   const onGlobeReady = useCallback(() => setGlobeReady(true), [])
 
@@ -106,11 +120,12 @@ export default function App() {
     }
   }
   // 하늘(ground)도 지도와 같은 3D 세계에서 — WebGL이 없으면 2D 히어로로 폴백
-  const [webgl] = useState(hasWebGL)
   const mapActive = stage === 'map' || stage === 'descent' || (stage === 'ground' && webgl)
   const [mapMounted, setMapMounted] = useState(false)
   // 공유 URL로 바로 하늘에 오면 인트로 동안 지도·하늘 코드와 타일을 미리 받는다
   if ((mapActive || (stage === 'intro' && after === 'ground' && webgl)) && !mapMounted) setMapMounted(true)
+  // 지구본 쪽 인트로: 지구본이 다 데워진 뒤(대역폭·GPU를 다투지 않게) 지표면 씬을 숨긴 채 띄움
+  if (stage === 'intro' && warmMap && globeReady && !mapMounted) setMapMounted(true)
   // 지구본에 머무는 동안에도 잠시 뒤 지도·지표면 씬을 숨긴 채 띄워 타일·점 구름·셰이더를 미리 준비 → 내려갈 때 끊김 없음
   // (데이터 절약 모드면 미리 받지 않고, 내려가기를 누른 순간부터 준비)
   const wantGround = useApp((s) => s.dest === 'ground')
@@ -186,7 +201,7 @@ export default function App() {
       <InfoPanel />
       {scienceOpen && Science && <Science />}
       {showCoach && <Coach onDone={endCoach} />}
-      {stage === 'intro' && <Intro ready={introReady} onDone={finishIntro} />}
+      {stage === 'intro' && <Intro ready={introReady} progress={introProgress} onDone={finishIntro} />}
     </div>
   )
 }

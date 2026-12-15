@@ -10,7 +10,7 @@ import { PanelViewOffset, panelInset } from '../common/panelInset'
 import { OrbitControls } from '@react-three/drei'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { EARTH_RADIUS_KM, getGlobeSky, latLonToThree, moonAxesEcef, moonOrbitEqd, gastRad, globeToThree, threeToGlobe, threeToLatLon } from '../../astro/globe'
@@ -41,6 +41,7 @@ import { loadLandMask } from './landMask'
 import { EARTH_MAP_WAIT_MS, type EarthMaps, loadEarthMaps } from './earthMaps'
 import { labelTier } from './lod'
 import { handoff } from '../../store/handoff'
+import { useApp } from '../../store/app'
 import { PLACES } from '../../data/places'
 import { loadStars, tempToRgb } from '../../data/stars'
 import { raDecToVec } from '../../astro/sky'
@@ -527,7 +528,7 @@ function Sun({ dir }: { dir: THREE.Vector3 }) {
   )
 }
 
-function Moon({ pos, sun, basis, onClick }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4; onClick?: () => void }) {
+function Moon({ pos, sun, basis, onClick, onLoaded }: { pos: THREE.Vector3; sun: THREE.Vector3; basis: THREE.Matrix4; onClick?: () => void; onLoaded?: () => void }) {
   const uniforms = useMemo(
     () => ({
       uSun: { value: new THREE.Vector3() },
@@ -575,8 +576,8 @@ function Moon({ pos, sun, basis, onClick }: { pos: THREE.Vector3; sun: THREE.Vec
         undefined,
         () => then?.(),
       )
-    // 작은 지도(56KB) 먼저, 4K(1MB)로 교체 — 실패하면 그 전 단계 그대로
-    use(MOON_TEX_SM, () => use(MOON_TEX_LG))
+    // 작은 지도(56KB) 먼저, 4K(1MB)로 교체 — 실패하면 그 전 단계 그대로. 4K까지 끝나면 알림(인트로가 기다림)
+    use(MOON_TEX_SM, () => use(MOON_TEX_LG, () => live && onLoaded?.()))
     loader.load(`${import.meta.env.BASE_URL}${MOON_SLOPE}`, (tx) => {
       owned.push(tx)
       if (!live) return
@@ -1314,13 +1315,23 @@ function ViewOffset() {
   return <PanelViewOffset shift={shift} up={size.height * 0.07} />
 }
 
+/** 준비 후 이만큼 프레임을 더 그린 뒤 알림 — 텍스처 GPU 업로드·셰이더 링크가 인트로 막 뒤에서 끝나게 */
+const WARM_FRAMES = 20
+
 function Ready({ onReady }: { onReady?: () => void }) {
-  const done = useRef(false)
+  const frames = useRef(0)
+  const { gl, scene, camera } = useThree()
   useFrame(() => {
-    if (!done.current) {
-      done.current = true
-      onReady?.()
+    const n = ++frames.current
+    // 화면 밖(카메라 뒤·지구 뒤)에 있는 것까지 셰이더를 미리 컴파일 → 둘러볼 때 첫 등장 끊김 없음
+    if (n === 1) {
+      try {
+        gl.compile(scene, camera)
+      } catch {
+        /* 무시 */
+      }
     }
+    if (n === WARM_FRAMES) onReady?.()
   })
   return null
 }
@@ -1347,9 +1358,23 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
   const { gl } = useThree()
   const [maps, setEarthMaps] = useState<EarthMaps>(NO_MAPS)
   const [mapsSettled, setMapsSettled] = useState(false)
+  // 화면 시작 전에 큰 지도(낮 4K·달 4K)까지 받아 GPU에 올려 둠 — 시작 뒤 텍스처 교체로 드드득 끊기지 않게 (늦으면 EARTH_MAP_WAIT_MS에서 포기)
+  const [mapsFull, setMapsFull] = useState(false)
+  const [moonFull, setMoonFull] = useState(false)
+  const onMoonLoaded = useCallback(() => setMoonFull(true), [])
   useEffect(() => {
-    const timer = setTimeout(() => setMapsSettled(true), EARTH_MAP_WAIT_MS)
-    const stop = loadEarthMaps(Math.min(8, gl.capabilities.getMaxAnisotropy()), setEarthMaps, () => setMapsSettled(true))
+    const timer = setTimeout(() => {
+      setMapsSettled(true)
+      setMapsFull(true)
+      setMoonFull(true)
+    }, EARTH_MAP_WAIT_MS)
+    const stop = loadEarthMaps(
+      Math.min(8, gl.capabilities.getMaxAnisotropy()),
+      setEarthMaps,
+      () => setMapsSettled(true),
+      {},
+      () => setMapsFull(true),
+    )
     return () => {
       clearTimeout(timer)
       stop()
@@ -1406,7 +1431,7 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
       <group rotation-y={spin0}>
         <Orbit points={orbitPts} moonT={time / SIDEREAL_MS - Math.floor(time / SIDEREAL_MS)} />
       </group>
-      <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} />
+      <Moon pos={moonPos} sun={sun} basis={moonBasis} onClick={onMoon} onLoaded={onMoonLoaded} />
       {places && <PlaceLabels els={places.els} sizeKey={places.key} pin={pinW} pinEl={labels.pin} rot={fix} />}
       <LabelTracker
         items={[
@@ -1416,13 +1441,15 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
       />
       <CameraRig homeId={homeId} target={pinN} rot={fix} orbitN={orbitN} reducedMotion={reducedMotion} flight={flight} onFlightDone={onFlightDone} moonPos={moonPos} onDive={onDive} onNear={onNear} spin={spin} onOut={onOut} onFar={onFar} />
       <ViewOffset />
-      {mask !== undefined && mapsSettled && <Ready onReady={onReady} />}
+      {mask !== undefined && mapsSettled && mapsFull && moonFull && <Ready onReady={onReady} />}
     </>
   )
 }
 
 export default function GlobeScene(props: GlobeSceneProps) {
-  const [dpr, monitor] = useAdaptiveDpr()
+  // 인트로(로딩) 동안엔 해상도 자동 조절을 쉼 — 준비 작업으로 떨어진 프레임을 보고 낮췄다가 시작 직후 다시 올리며 캔버스가 출렁이지 않게
+  const settled = useApp((s) => s.stage !== 'intro')
+  const [dpr, monitor] = useAdaptiveDpr(settled)
   return (
     <Canvas
       frameloop={props.active === false ? 'never' : 'always'}
