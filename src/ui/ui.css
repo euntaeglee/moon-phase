@@ -495,13 +495,35 @@ dl { margin: 0; }
   /* 흐림 필터(backdrop/filter)는 쓰지 않음 — iOS Safari가 글자 둘레를 사각 레이어로 따로 그려 네모 칸이 보였음 */
   transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 1.4s;
 }
-/* 어두운 막 — 가운데가 살짝 밝아 문구 뒤에 달무리 같은 빛 */
-.intro::before {
-  content: ''; position: absolute; inset: 0; z-index: -1;
+/* 밤하늘 막 (IntroSky) — 천정은 가장 깊은 밤, 아래로 갈수록 남색, 지평선엔 옅은 박명 */
+.intro-sky {
+  position: absolute; inset: 0; z-index: -2; overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 50% 118%, var(--sky-nautical-horizon), transparent 62%),
+    linear-gradient(to bottom, var(--sky-night-top) 0%, var(--sky-night-horizon) 55%, var(--sky-nautical-top) 100%);
+}
+/* 일주운동: 하늘 전체가 아주 천천히 돎 (북극성 쪽 = 화면 위 바깥을 중심으로) */
+.intro-sky-turn {
+  position: absolute; left: 50%; top: 50%;
+  transform-origin: 50% 50%; will-change: transform;
+  animation: intro-turn 90s linear both, intro-sky-in 2.4s var(--ease) both;
+}
+.intro-sky-turn canvas { display: block; }
+.intro-sky-turn i {
+  position: absolute; border-radius: 50%;
+  box-shadow: 0 0 6px 1px currentColor;
+  opacity: 0.5; will-change: opacity;
+  animation: intro-twinkle 5.5s ease-in-out infinite;
+}
+@keyframes intro-turn { from { transform: rotate(0deg) scale(1.04); } to { transform: rotate(9deg) scale(1.04); } }
+@keyframes intro-sky-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes intro-twinkle { 0%, 100% { opacity: 0.35; } 45% { opacity: 0.95; } 60% { opacity: 0.6; } }
+/* 지평선 박명: 아래 가장자리의 따뜻한 빛 한 겹 + 문구 뒤 달무리 */
+.intro-sky-horizon {
+  position: absolute; inset: 0; pointer-events: none;
   background:
     radial-gradient(42% 30% at 50% 50%, var(--halo-soft), transparent 70%),
-    var(--ink-0);
-  opacity: 0.88;
+    radial-gradient(70% 22% at 50% 104%, var(--dusk-soft), transparent 70%);
 }
 .intro-out { opacity: 0; visibility: hidden; }
 /* 두 줄 고정 — 줄마다 줄바꿈 금지, 글자 크기는 화면 폭에 맞춤 (가장 긴 줄 ≈ 16.5em) */
@@ -534,7 +556,7 @@ dl { margin: 0; }
 /* 사라질 때: 위로 은은하게 떠오르며 흐려짐 (필터 없이) */
 .intro-out .intro-q { transform: translateY(-14px); transition: transform 1.4s cubic-bezier(0.4, 0, 0.2, 1); }
 .intro-out .intro-line { opacity: 0; transition: opacity 0.6s ease; }
-@media (prefers-reduced-motion: reduce) { .intro-q span, .intro-q span::before, .intro-line { animation: none; } .intro-line b { transition: none; } .intro-q span::before { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .intro-q span, .intro-q span::before, .intro-line, .intro-sky-turn, .intro-sky-turn i { animation: none; } .intro-line b { transition: none; } .intro-q span::before { opacity: 0.55; } }
 
 @keyframes fade-in { from { opacity: 0; } }
 

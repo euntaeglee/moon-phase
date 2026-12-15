@@ -449,6 +449,8 @@ function Glow({ position, size, color, intensity, falloff = 2.2 }: { position: T
   )
 }
 
+const ORIGIN = new THREE.Vector3()
+
 /* ───────── 달 + 궤도 ───────── */
 const MOON_TEX_SM = 'assets/moon/lroc-1k.webp'
 const MOON_TEX_LG = 'assets/moon/lroc-4k.webp'
@@ -1417,6 +1419,9 @@ function World({ homeId, time, place, labels, onPick, onReady, reducedMotion, fl
         <SkyField reducedMotion={reducedMotion} />
       </group>
       <Meteors reducedMotion={reducedMotion} />
+      {/* 지구 둘레 우주의 깊이: 새까만 바탕 대신 남색 빛이 지구에서 멀어질수록 옅어짐 (가산, 지구 원반 뒤는 깊이로 가려짐) */}
+      <Glow position={ORIGIN} size={ORBIT_R * 4.4} color={TOKENS.ink2} intensity={1.05} falloff={1.6} />
+      <Glow position={ORIGIN} size={ORBIT_R * 9} color={TOKENS.cool} intensity={0.05} falloff={2} />
       {/* 태양: 실제 방향, 아주 멀리 (지구에 가리면 가려짐) */}
       <Sun dir={sun} />
       {/* 지구: 위성 시점이면 고정(내 위치 정면, 해·달·별이 둘레를 돎), 우주 시점이면 이 그룹만 자전 (핀·직하점 포함) */}

@@ -1,5 +1,5 @@
 /**
- * 인트로 — 뒤에 이미 떠 있는 지구본 메인 화면 위에 옅은 막을 덮고, 질문 한 줄이 떠오른다
+ * 인트로 — 뒤에서 준비 중인 지구본 메인 화면 위에 밤하늘(IntroSky)을 덮고, 질문 한 줄이 떠오른다
  * ('한 달의 반은 밤하늘에 달이 보이지 않는다' — 저녁 같은 시각 기준 1년 중 약 50%의 밤, 서울 계산).
  * 읽을 시간(최소 3.4 s, 빛나며 떠올라 은은하게 스러짐)이 지나고 다음 단계가 준비되면 막이 걷히며 그대로 메인 화면 (건너뛰기 버튼 없음).
  * 인트로가 곧 로딩 — 지구본 텍스처·셰이더와 지표면 씬을 이 동안 다 데워 두고, 아래 선이 실제 준비 정도만큼 차오른다.
@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { useApp } from '../store/app'
+import IntroSky from './IntroSky'
 
 const DURATION = 3400
 
@@ -47,6 +48,7 @@ export default function Intro({ ready, progress, onDone }: { ready: boolean; pro
 
   return (
     <div className={leaving ? 'intro intro-out' : 'intro'} role="status" aria-live="polite" aria-label={t.intro.loading}>
+      <IntroSky />
       <p className={`intro-q intro-q-${lang}`}>
         {t.intro.question.map((line, i) => (
           // data-t: 같은 글자로 만든 고정 빛 레이어(::before) — 투명도만 움직여 컴포지터에서 부드럽게
