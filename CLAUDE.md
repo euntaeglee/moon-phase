@@ -37,7 +37,7 @@ npm run build      # tsc + vite build → dist/
 
 ## 배포 (두 곳 모두 항상 최신 `main`)
 1. **Vercel** https://moon-phase-mu.vercel.app — `main` push 시 자동.
-2. **h,appen** https://luna.interaction.hnine.com — `main` push 직후 매번 happen 커넥터 `deploy`로 재배포.
+2. **h,appen** https://luna.interaction.hnine.com — `main` push 직후 매번 h,appen 커넥터(claude.ai 커스텀 커넥터, 도구 `mcp__h_appen__*`, 2026-12-15 연결) `deploy`로 재배포.
    - `name=luna`(같은 이름이면 기존 앱 갱신, title·summary·readme 등은 생략해 유지). `npm run build` → `dist/`를 zip → `upload(purpose=zip, target=luna)`가 준 curl로 올림 → `deploy(name=luna, runtime=static, zip_upload=upl_…)`.
    - happen 도구가 세션에 없으면: Vercel만 반영됐다고 알리고, claude.ai 커넥터(https://claude.ai/customize/connectors → "h,appen AI") 연결 후 새 세션을 열라고 안내. 사용자가 올리기 키를 주면 그 세션에서만 HTTP(`/u/api/<tool>`)로 대신 사용(키는 어디에도 기록 금지).
    - 사이트 접속은 사내 전용(회사 로그인). 외부 공유는 Vercel 주소로.
