@@ -149,7 +149,7 @@
 - 초기 로딩 < 3MB (달 고해상 텍스처는 GROUND 진입 직전 프리로드).
 - `prefers-reduced-motion` → 하강 연출을 크로스페이드로 대체.
 - WebGL 불가 → 정적 2D 달 카드 + 정보 패널 폴백.
-- 한/영: 브라우저 언어 감지 + 토글. 날짜·시간은 `Intl` + 관측지 시간대 (`Intl.DateTimeFormat().resolvedOptions().timeZone` → 위치 선택 시 tz-lookup으로 해당 지역 시간대).
+- 한/영: 기본 한국어(브라우저 언어 무관) + 토글, 공유 링크 `?lang=en`. 날짜·시간은 `Intl` + 관측지 시간대 (`Intl.DateTimeFormat().resolvedOptions().timeZone` → 위치 선택 시 tz-lookup으로 해당 지역 시간대).
 - 데이터 출처 표기: © OpenStreetMap contributors / OpenFreeMap, NASA SVS(LRO), NASA Earth Observatory(Blue Marble NG·Black Marble·구름), AWS Terrain Tiles, KASI(음력), Yale BSC.
 
 ## 7. 마일스톤 (Claude Code 세션 = 브랜치 = PR 하나씩)
@@ -326,3 +326,4 @@
 - (2026-12-15) **인트로 = 로딩** (첫 진입 끊김 제거): 인트로가 끝나기 전에 무거운 준비를 모두 끝냄 — 지구본은 낮 4K·달 4K 텍스처까지 받고 화면 밖 셰이더까지 `gl.compile` 후 20프레임 더 그린 뒤 준비 완료(6초 넘으면 포기), 이어서 지표면 씬(타일·점 구름·셰이더)을 숨긴 채 준비(첫 진입부터 9초 한도, 데이터 절약 모드는 생략), '달의 과학' 코드도 인트로 중에. 해상도 자동 조절은 인트로 동안 쉼(로딩 저하로 낮췄다 다시 올리며 출렁이지 않게). 문구 아래 선은 실제 준비 정도(코드 → 지구본 → 지표면)만큼 차오름. 최대 11초
 - (2026-12-15) **첫 화면 배경** (사용자: 검정 배경이 안 예쁨): 인트로 막 = 새벽 전 밤하늘(천정 `--sky-night-top` → 아래 `--sky-nautical-top`, 지평선 `--sky-nautical-horizon`·`--dusk-soft` 박명, 문구 뒤 달무리) + 비스듬한 은하수 띠(옅은 빛 덩어리 + 암흑대)와 별 — 마운트 때 2D 캔버스에 한 번 그림(시드 고정), 일주운동(90초에 9°)·밝은 별 반짝임은 transform/opacity만. 지구본 우주 배경은 블룸 때문에 캔버스가 불투명해 CSS가 안 비침 → 씬 안에서 지구 둘레 가산 빛(`ink2` 진하게 + `cool` 넓고 옅게)으로 남색 깊이
 - (2026-12-15) **서브도메인** = `luna` (h,appen `luna.interaction.hnine.com`). main push 후 매번 같은 name으로 재배포.
+- (2026-12-15) **기본 언어 = 한국어**: 브라우저 언어 감지 제거. 영어는 상단 토글 또는 `?lang=en`.

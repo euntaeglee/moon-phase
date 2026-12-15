@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { SEOUL, detectLang, fmtLatLon, placeDisplayName, useApp } from './app'
+import { SEOUL, fmtLatLon, placeDisplayName, useApp } from './app'
 
 describe('app store', () => {
   beforeEach(() => useApp.setState({ place: SEOUL, fixedTime: null }))
@@ -34,9 +34,7 @@ describe('app store', () => {
     expect(fmtLatLon(-33.87, 151.21)).toBe('33.87°S 151.21°E')
   })
 
-  it('detects language', () => {
-    expect(detectLang(['ko-KR', 'en'])).toBe('ko')
-    expect(detectLang(['en-US'])).toBe('en')
-    expect(detectLang(['fr-FR'])).toBe('ko')
+  it('기본 언어는 한국어', () => {
+    expect(useApp.getState().lang).toBe('ko')
   })
 })

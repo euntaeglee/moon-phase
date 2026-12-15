@@ -81,19 +81,11 @@ export interface AppState {
 
 export const SEOUL: Place = { lat: 37.5665, lon: 126.978, name: null, tz: 'Asia/Seoul' }
 
-export function detectLang(languages: readonly string[] = typeof navigator !== 'undefined' ? navigator.languages : []): Lang {
-  for (const l of languages) {
-    if (l.toLowerCase().startsWith('ko')) return 'ko'
-    if (l.toLowerCase().startsWith('en')) return 'en'
-  }
-  return 'ko'
-}
-
 export const useApp = create<AppState>((set, get) => ({
   place: SEOUL,
   fixedTime: null,
   now: Date.now(),
-  lang: detectLang(),
+  lang: 'ko', // 기본은 한국어 (사용자 지시 2026-12-15) — 영어는 토글·?lang=en
   stage: 'intro',
   panelOpen: typeof window === 'undefined' || window.innerWidth > 860,
 
